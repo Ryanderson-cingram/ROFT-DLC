@@ -71,13 +71,17 @@ const SAYINGS: Record<string, string> = {
   room_not_found: "没找到这个房间，房间码再核对一下。",
   room_full: "这一桌已经满 4 人了。",
   already_started: "这一桌已经开局了，进不去。",
-  seat_taken: "座位刚被别人占了，再点一次。",
   not_a_member: "你不在这一桌。",
-  not_the_host: "只有房主能开桌。",
+  // 开桌（room-action）与请 AI 离座（leave-room）共用这一条，所以不点名是哪件事
+  not_the_host: "这件事只有房主能做。",
+  not_a_bot: "只能请 AI 离座——真人要他自己退。",
   bad_seat_count: "3–4 人才能开桌。",
+  no_bot_available: "没有空闲的 AI 了。",
   not_in_lobby: "这一桌已经开过局了。",
   game_in_progress: "对局还没结束，现在不能退出房间。",
   version_conflict: "桌面刚变过，重新看一眼再操作。",
+  // 客户端键缺失或占用了 AI 的保留前缀（`bot:`）。正常页面只发 UUID，碰到只能是旧页面或手工请求
+  bad_idempotency_key: "这次请求格式不对，刷新页面再试。",
   network: "网络没通，检查一下再试。",
   unauthenticated: "登录过期了，重新进一次。",
 

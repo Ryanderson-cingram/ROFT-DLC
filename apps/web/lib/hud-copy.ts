@@ -1,4 +1,5 @@
 import type { Action, ClientSnapshot } from "@roft/engine";
+import { CHOICE_LABEL } from "@roft/engine";
 import { cardLabel } from "./cards";
 import { costActionsOf, playableIds } from "./legal";
 import { effectLabel, skillById } from "./skills";
@@ -11,35 +12,9 @@ import { effectLabel, skillById } from "./skills";
  * `PHASES` / `PHASE_STEP` 随阶段条一起删了（P2 拆掉阶段条后零消费者）。
  */
 
-/**
- * 窗口选项的人话。查不到就把 choice 原样显示，总比空按钮强。
- *
- * 导出是给覆盖率测试用的：引擎新加一个 choice 而这里没跟上，`hud.test.tsx` 就红
- * （带 `cardIds` 的那几个 choice 走手牌高亮，不出按钮，见测试里的例外表）。
- */
-export const CHOICE_LABEL: Record<string, string> = {
-  stack: "接着叠",
-  accept: "吃下",
-  // 劫营♦10 打断的 choice 是 "raid"（`actions/raid.ts::RAID`）；窗口类型才叫 interrupt
-  raid: "劫营打断",
-  farstar: "远星：弃代价牌，视为跟着叠",
-  cancel: "取消这次洗牌",
-  pass: "放弃",
-  draw3: "不亮牌，摸 3 张",
-  "soul-skip": "花魂跳过本回合",
-  takeover: "重掷，采用我的结果",
-  // 异议♥8①：反转方向 + 跳过自己 = 这串惩罚原样弹回上家（整局一次）
-  dissent: "异议：原样弹回给上家",
-  // 合纵/连横②（01-S14 每次可选）：张数是变的，按钮上那句由 `buttonLabel` 带 picks 写全
-  take: "摸牌再弃掉",
-  decline: "这次不摸",
-  // 合纵/连横①（01-S13）：相应即亮出并互换整副手牌
-  ally: "相应：亮出并互换整副手牌",
-  refuse: "不相应",
-  // 近卫♥6（01-P12）：交几张手牌给链首。张数由坞里的确认键带，这里只写兜底
-  give: "交牌给链首",
-  keep: "不交牌",
-};
+// 窗口选项的人话搬进了引擎的 `label.ts`（AI 玩家要读同一份，而它在 Deno 下跑，
+// 够不着 `@/lib`）。这里原样再导出：`dock.test.tsx` 的覆盖率测试照旧从这里 import。
+export { CHOICE_LABEL };
 
 /** 座位 → 昵称。快照里只有 userId，昵称由调用方从 room_seats join profiles 映射。 */
 export type NameOf = (seat: number) => string;
@@ -57,7 +32,7 @@ export function sayFor(s: ClientSnapshot, nameOf: NameOf): string {
   if (w?.type === "skillDraft") return "开局：每人挑一个技能带上桌";
   if (w && youAreActor) {
     if (w.type === "punishStack")
-      return `被 +2/+4 了：接着叠，或者吃下 ${s.punish?.total ?? 0} 张${
+      return `被 +2/+4 了：接着叠，或者${eatLabel(s)}${
         // 远星：合法代价牌在手牌里高亮，点一张就等于跟着叠了一张
         costActions.size > 0 ? "；也可以点高亮的牌当代价弃掉，视为你也叠了一张" : ""
       }`;
@@ -103,7 +78,25 @@ export function sayFor(s: ClientSnapshot, nameOf: NameOf): string {
   if (s.drawnPlayable) return "刚摸到的这张能打：打它，或者结束回合";
   // 选了叠就得真叠出来：链没结算前摸牌不合法（P3），别再提示「或者摸牌」。
   if (s.punish) return `接着叠：打一张能接的惩罚牌（累计 ${s.punish.total} 张）`;
-  return "你的回合：挑一张能打的牌，或者摸牌";
+  // 被封印只接一截短尾巴，不换句子：被封的回合多半手上有牌可打，那句照着做的话不能丢。
+  // 完整说明（为什么、怎么解）进技能弹窗的状态行与那一条 sealed 日志（`sealNote`）。
+  const sealed = s.players.find((p) => p.seat === s.youSeat)?.statuses.includes("封印") ? "（技能封印中）" : "";
+  // 「可以不摸直接结束」只看 legalActions：同时给了摸牌与结束回合（神授♥5 那条，01-S17）。
+  // 不说出来的话，它和「被封 / 手上有牌可打所以必须摸」在坞上逐字相同（issue #15 第 2 条）。
+  const types = new Set(s.legalActions.map((a) => a.type));
+  if (types.has("drawCard") && types.has("endTurn")) return `你的回合：可以摸牌，也可以不摸直接结束回合${sealed}`;
+  return `你的回合：挑一张能打的牌，或者摸牌${sealed}`;
+}
+
+/**
+ * 封印的完整说明（01-P8/P9/P14、03 §4「封印」）：技能弹窗的状态行、那一条 sealed 日志共用。
+ *
+ * **以被封的座位为主语**：弹窗对任意座位都开，日志是全场看的——写死「你」就会对错人说话。
+ * `youSeat` 给了才会把自己写成「你」；日志不给，一律点名。只认状态，不认技能 id。
+ */
+export function sealNote(seat: number, by: number, nameOf: NameOf, youSeat?: number): string {
+  const who = (n: number) => (n === youSeat ? "你" : nameOf(n));
+  return `被${who(by)}的血棘封印：主动、被动一起关着，没亮出的也亮不出来 · 解封（先到先解）：${who(by)}改封别人，或${who(seat)}链首打出 +2/+4`;
 }
 
 /**
@@ -136,6 +129,13 @@ export function handHint(s: ClientSnapshot, multiPicking: boolean, costPicking =
   return playableIds(s).size > 0 ? "高亮 = 现在能打" : "这一轮没有能打的牌";
 }
 
+/**
+ * 「吃下」怎么说：牌桌中央那句与按钮共用。受罚者吃下时要掷骰（伤逝）就说掷几颗，
+ * 否则说链上累计几张。掷几颗由引擎算好投进快照（`eatDice`，与结算同一个函数），这里不认技能。
+ */
+export const eatLabel = (s: ClientSnapshot): string =>
+  s.eatDice ? `吃下（掷 ${s.eatDice} 颗骰按点数摸）` : `吃下 ${s.punish?.total ?? 0} 张`;
+
 /** 一条动作 → 按钮上写什么。 */
 export function buttonLabel(a: Action, s: ClientSnapshot, nameOf: NameOf): string {
   switch (a.type) {
@@ -161,7 +161,7 @@ export function buttonLabel(a: Action, s: ClientSnapshot, nameOf: NameOf): strin
     case "activateSkill":
       return `发动技能：${effectLabel(s.players[a.seat]?.skillId ?? null, a.effectKey)}`;
     case "respond": {
-      if (a.choice === "accept") return `吃下 ${s.punish?.total ?? 0} 张`;
+      if (a.choice === "accept") return eatLabel(s);
       // 合纵/连横②：几张写在按钮上（1/2/3 三档都可能，连横还会因连击升档）
       if (a.choice === "take" && s.drawOffer) return `摸 ${s.drawOffer.picks} 张再弃 ${s.drawOffer.picks} 张`;
       // 影歌①的亮牌选项：动作自带要亮哪张，按钮就写清楚亮的是什么、亮完摸不摸

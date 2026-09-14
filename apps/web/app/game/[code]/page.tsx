@@ -85,6 +85,8 @@ export default function GamePage() {
 
   const [roomId, setRoomId] = useState<string | null>(null);
   const [names, setNames] = useState<Record<string, string>>({});
+  // AI 座位的 user id（`profiles.is_bot`，同等候室的读法）。账号属性，不在快照里
+  const [bots, setBots] = useState<Set<string>>(new Set());
   const [missing, setMissing] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [view, setView] = useState<View>(null);
@@ -115,9 +117,10 @@ export default function GamePage() {
       const { data: seats } = await supabase.from("room_seats").select("user_id").eq("room_id", room.id);
       const { data: people } = await supabase
         .from("profiles")
-        .select("id, username")
+        .select("id, username, is_bot")
         .in("id", (seats ?? []).map((s) => s.user_id));
       setNames(Object.fromEntries((people ?? []).map((p) => [p.id, p.username])));
+      setBots(new Set((people ?? []).filter((p) => p.is_bot).map((p) => p.id)));
     })();
   }, [code, router, supabase]);
 
@@ -294,6 +297,7 @@ export default function GamePage() {
       <GameTable
         snapshot={snapshot}
         nameOf={nameOf}
+        isBot={(seat) => bots.has(snapshot.players[seat]?.userId ?? "")}
         names={names}
         roomId={roomId}
         onSkillClick={(seat) => setView({ kind: "skill", seat })}
@@ -440,6 +444,8 @@ function skillModalProps(
     marks: p?.marks ?? {},
     marksSpent: p?.marksSpent,
     marksCap: s.marksCap,
+    seat,
+    youSeat: s.youSeat,
     sealedBy: p?.sealedBy,
     reason: slot?.disabled ? slot.reason : undefined,
     actions: (slot?.actions ?? []).map((a, i) => ({

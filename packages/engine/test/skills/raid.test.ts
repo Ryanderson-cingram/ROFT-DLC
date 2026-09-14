@@ -127,6 +127,7 @@ describe("并列整组落地：一次全出，落地后只截一次（04 ♥4 20
   it("放弃 → 这次并列就结束了，回合交出去（不再有「下一张」）", () => {
     const { state } = opened(card("B", "9"));
     const r = respond(state, 2, "pass");
+    expect(r.events.map((e) => e.type)).toEqual(["raidPassed"]);
     expect(r.state.pendingWindow).toBeUndefined();
     expect(r.state.board!.parallelPending).toBeUndefined();
     expect(r.state.board!.currentSeat).toBe(1);
@@ -257,6 +258,8 @@ describe("单张出牌也能被截（不再限于并列/神化的多打）", () 
     const { r } = single(y2(), [y2(), card("R", "8")]);
     const passed = respond(r.state, 2, "pass");
     expect(passed.rejected).toBeUndefined();
+    // 零事件的提交会被 apply_room_action 拒收（500），放弃这一支自己必须发一条
+    expect(passed.events.map((e) => e.type)).toEqual(["raidPassed"]);
     expect(passed.state.pendingWindow).toBeUndefined();
     expect(passed.state.board!.playPending).toBeUndefined();
     expect(passed.state.board!.currentSeat).toBe(1);

@@ -59,15 +59,12 @@ export function CardRiver({ snapshot: s, nameOf, onOpenPile }: Props) {
         <GlobalPick key={pick.skillId} snapshot={s} pick={pick} nameOf={nameOf} {...fanProps("pick")} />
       ))}
 
-      {/* 骰子当众掷，点数与「指向谁」都是公开的（spec §5 #6）。
-          key = 这一掷的身份：换一掷就重新挂载，`.die` 的 roll 动画跟着重播一次。
-          ponytail: 连着两掷点数、掷者、窗口全一样时不重播——三面骰重复很常见，
-          但那两掷之间必然隔着一次结算（`dice` 会先清空再出现），所以够用了。 */}
+      {/* 骰子当众掷，点数与「指向谁」都是公开的（spec §5 #6）。引擎给的是最近一个动作批次的最后一掷
+          （hud spec §5「牌河上的骰子」），下一个动作就撤。
+          key = 这一掷落地的版本（`rolledAt`）：每掷一次重新挂载，`.die` 的 roll 动画跟着重播——连着两批掷出一样的点数也照播；
+          补喊/抓漏喊只涨版本不换骰子，不重播。老快照没有戳就退回快照版本。 */}
       {s.dice && (
-        <div
-          className="field__aside"
-          key={`${s.dice.seat}:${s.dice.reason}:${s.dice.values.join(",")}:${s.windowId ?? ""}`}
-        >
+        <div className="field__aside" key={s.dice.rolledAt ?? s.version}>
           <div className="dice" aria-label={`${nameOf(s.dice.seat)}掷出 ${s.dice.values.join("、")}`}>
             {s.dice.values.map((v, i) => (
               <span className="die" key={i}>

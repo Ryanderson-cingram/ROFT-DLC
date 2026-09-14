@@ -289,3 +289,25 @@ describe("快照给 UI 的能力位与跟牌目标", () => {
     expect(projectView(after, 1).followFace).toBe("9"); // 但要跟的是最大的 9
   });
 });
+
+// #15-4：多打权利认的是定义里的 `play_count`，不是「座位上有没有人亮着并列」这种桌面事实
+describe("并列与专精同桌，两个座位各管各的（#15-4）", () => {
+  it("座位 0 并列照常多打；轮到座位 1 的专精时，快照与服务端都不给多打", () => {
+    const pair0 = [card("Y", "2"), card("Y", "2")];
+    const pair1 = [card("Y", "5"), card("Y", "5")];
+    const s = par([[...pair0, card("R", "9")], [...pair1, card("R", "1")], [card("R", "1")]], {
+      skills: ["heart-4", "heart-9", null],
+      revealed: [true, true, false],
+      chosen: { "heart-9": { key: "Y", seat: 1 } },
+    });
+    expect(projectView(s, 0).canPlayMultiple).toBe(true);
+    expect(projectView(s, 1).canPlayMultiple).toBe(false);
+
+    const r0 = play(s, pair0);
+    expect(r0.rejected).toBeUndefined();
+    expect(r0.state.board!.currentSeat).toBe(1);
+    // 跟黄 2，黄 5 同色本来就接得上：拦下这一对的只能是权利
+    const r1 = applyAction(r0.state, { type: "playCards", seat: 1, cardIds: pair1.map((c) => c.id) }, ctx());
+    expect(r1.rejected?.reason).toBe("single_card_only");
+  });
+});

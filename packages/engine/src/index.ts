@@ -1,5 +1,5 @@
 import { sealedTargetOf } from "./actions/bloodthorn.ts";
-import { punishDiceFor, TAKEOVER_CHOICES } from "./actions/dice.ts";
+import { diceTarget, punishDiceFor, TAKEOVER_CHOICES } from "./actions/dice.ts";
 import { drawCard, drawCards, drawEvents, endTurn, giveTo } from "./actions/draw.ts";
 import { drawDiscardActions, drawOfferActions } from "./actions/draw-discard.ts";
 import { allianceActions, allyOf } from "./skills/alliance.ts";
@@ -8,10 +8,10 @@ import { canChooseOption } from "./skills/bard.ts";
 import { mustDrawWhenStuck } from "./skills/gift.ts";
 import { revealAllowedOutOfTurn, revealConditionsMet } from "./skills/reveal.ts";
 import { stealSwap, swapActions } from "./actions/nightlord.ts";
-import { callUno, catchable, catchUno } from "./actions/uno.ts";
+import { callUno, catchable, catchLands, catchUno } from "./actions/uno.ts";
 import { playCards } from "./actions/play-cards.ts";
 import {
-  canStack, claimTimeout, dissentActions, farstarActions, punishFace, respond, soulSkipEffect,
+  canStack, claimTimeout, dissentActions, eatDice, farstarActions, punishFace, respond, soulSkipEffect,
   SOUL_SKIP,
 } from "./actions/punish.ts";
 import { raidActions } from "./actions/raid.ts";
@@ -19,7 +19,7 @@ import { shuffleCancelActions, SHUFFLE_CHOICES } from "./actions/shuffle-card.ts
 import { activateSkill, revealSkill } from "./actions/skill.ts";
 import { harvestActions } from "./actions/soul-harvest.ts";
 import { startGame } from "./actions/start-game.ts";
-import { calledThisTurn, isPlayable, playableFor, requiredColor, stalemate, windowIdOf } from "./legal.ts";
+import { calledThisTurn, isPlayable, playableFor, requiredColor, stalemate, turnPassed, UNO_GRACE_MS, windowIdOf } from "./legal.ts";
 import { SKILL_DATA } from "./skills/draw-passives.ts";
 import { settleTurnEnd } from "./skills/turn-end.ts";
 import { HANDLERS, spendSouls } from "./skills/handlers.ts";
@@ -27,11 +27,13 @@ import { paramsOfEffect } from "./skills/params.ts";
 import { multiPlayAllowed, valueOverrideFor } from "./skills/primitives/playability.ts";
 import { isSealed, suppressesEffect } from "./skills/primitives/suppression.ts";
 import type { SkillEffect } from "./skills/types.ts";
-import type { Action, ApplyResult, Board, Card, ClientSnapshot, Color, Ctx, GameState } from "./types.ts";
+import type { Action, ApplyResult, Board, Card, ClientSnapshot, Color, Ctx, GameState, RolledDice } from "./types.ts";
 export * from "./types.ts";
 import { COLORS } from "./deck.ts";
 export { buildDeck, shuffle } from "./deck.ts";
 export { isPlayable } from "./legal.ts";
+// 牌名与窗口选项名的中文表（`label.ts`）。牌桌 UI、行动记录、AI 玩家读同一份。
+export { cardLabel, CHOICE_LABEL, colorLabel, faceLabel } from "./label.ts";
 // 客户端要把技能 id 映射成名字/文案（draft 候选、亮出的技能椰）；定义本来就是公开的百科数据
 export { skills as loadedSkills } from "./skills/registry.ts";
 
@@ -160,8 +162,8 @@ function settleUnoCall(before: GameState, r: ApplyResult, ctx: Ctx): ApplyResult
   const b1 = r.state.board;
   if (r.rejected || !b0 || !b1) return r;
   const seat = b0.currentSeat;
-  // 回合没交出去就还没到结算时点（回合内手牌怎么波动都不算数）
-  if (b1.currentSeat === seat) return r;
+  // 回合没交出去就还没到结算时点（回合内手牌怎么波动都不算数）。交回同一个人也算交过（`turnPassed`）
+  if (!turnPassed(b0, b1)) return r;
   if (!calledThisTurn(b0, seat) || b1.hands[seat].length === 1) return r;
 
   // 01-S17b ⑤：UNO 的罚摸一定要摸（2026-08-03 裁定：虚喊那 2 张同样照罚）
@@ -176,12 +178,51 @@ function settleUnoCall(before: GameState, r: ApplyResult, ctx: Ctx): ApplyResult
   };
 }
 
+/**
+ * U7b 交回合后的 1 秒补喊宽限（01-U7b）：**只保护刚交出回合的那个座位** = 动作之前的 `currentSeat`。
+ *
+ * 落在出口而不是 `passTurn`：离场的路有十来条，其中好几条里 `passTurn` 的 `from` 不是离场者——
+ * 劫营的 from 是打断者、洗牌①取消的 from 是取消者（两人都「不进回合」，卡面说他们没有这 1 秒），
+ * 吃罚/近卫/忍戒的 from 是受罚者；叠链接管干脆不走 `passTurn`。结果是出 +2 打到只剩 1 张的人
+ * 在对方吃下的那一刻被秒抓。判据与 `settleUnoCall` 同源，一处说了算。
+ * 无条件开：他此刻是不是持 1 张无所谓，`catchable` 还要看手牌数，这里只管「谁、到什么时候之前抓不得」。
+ */
+function settleUnoGrace(before: GameState, r: ApplyResult, ctx: Ctx): ApplyResult {
+  const b0 = before.board;
+  const b1 = r.state.board;
+  if (r.rejected || !b0 || !b1 || !turnPassed(b0, b1)) return r;
+  const unoGrace = { seat: b0.currentSeat, until: new Date(Date.parse(ctx.now) + UNO_GRACE_MS).toISOString() };
+  return { ...r, state: { ...r.state, board: { ...b1, unoGrace } } };
+}
+
 export function applyAction(state: GameState, action: Action, ctx: Ctx): ApplyResult {
   const bad = action && typeof action === "object" ? malformed(state, action) : "unknown_action";
   if (bad) return { state, events: [], rejected: { reason: bad } };
   // 顺序要紧：罚摸可能把牌堆抽干，平局判定得看**罚完之后**的牌堆。
-  // 回合末的赋状态（八门②的五彩）不摸牌，排在最前最后都一样，摆在最里层贴着「回合刚交完」
-  return settleEnd(state, settleUnoCall(state, settleTurnEnd(state, dispatch(state, action, ctx)), ctx));
+  // 回合末的赋状态（八门②的五彩）与补喊宽限都不摸牌，摆在最里层贴着「回合刚交完」
+  // 记骰子摆在最外层：它读的是这一批**全部**事件（罚摸之类不掷骰，放哪层都一样，外层最省心）
+  return recordDice(action, settleEnd(state, settleUnoCall(state, settleUnoGrace(state, settleTurnEnd(state, dispatch(state, action, ctx)), ctx), ctx)));
+}
+
+/**
+ * 牌桌上的骰子（issue #15-1）：把这一批事件里**最后一次**掷骰记到 `state.lastDice`，这一批没掷就清掉。
+ *
+ * 放在 applyAction 的出口，理由同 `settleEnd`：血棘①、司夜①、强袭①、接管重掷、伤逝……所有掷骰都从这里出去，
+ * 逐个动作去记迟早漏一条。被拒的动作不改 state，骰子原样留着。
+ * 只挑公开面的四个字段：起因技能 UI 从 `players[seat].skillId` 读，不必再存一份。
+ */
+function recordDice(action: Action, r: ApplyResult): ApplyResult {
+  if (r.rejected) return r;
+  // 补喊与抓漏喊是插在牌桌之外的一句话（`uno.ts::bump` 为此连窗口 id 都冻住），不算一个新的动作批次：
+  // 骰子留着。不然出牌人在 1 秒宽限里一补喊，刚掷的骰子就从牌河上消失了（AI 更是秒喊）
+  if (action.type === "callUno" || action.type === "catchUno") return r;
+  const rolled = r.events.filter((e) => e.type === "diceRolled").at(-1)?.public as RolledDice | undefined;
+  const { lastDice: stale, ...state } = r.state;
+  if (!rolled && !stale) return r;
+  if (!rolled) return { ...r, state };
+  const { seat, reason, values, target } = rolled;
+  const lastDice: RolledDice = { seat, reason, values, ...(target === undefined ? {} : { target }), rolledAt: r.state.version };
+  return { ...r, state: { ...state, lastDice } };
 }
 
 function dispatch(state: GameState, action: Action, ctx: Ctx): ApplyResult {
@@ -247,7 +288,9 @@ export function legalActions(state: GameState, seat: number): Action[] {
     // 合法 ≠ 划算：代价由 UI 说清楚，引擎不替玩家做主
     if (!b.saidUno[seat]) unoActions.push({ type: "callUno", seat });
     b.hands.forEach((_h, target) => {
-      if (target !== seat && catchable(b, target)) unoActions.push({ type: "catchUno", seat, target });
+      // 抓得着还不够：罚摸一张都摸不到时 `catchUno` 必拒（deck_empty），这里就不给这条（06-Q89 暂按）
+      if (target !== seat && catchable(b, target) && catchLands(b, target))
+        unoActions.push({ type: "catchUno", seat, target });
     });
   }
 
@@ -452,14 +495,16 @@ export function projectView(state: GameState, seat: number): ClientSnapshot {
     drawnPlayable: b?.drawnPlayable ?? null,
     punish: b?.punish,
     pendingWindow: projectWindow(state.pendingWindow, seat),
-    // 骰子当众掷：点数公开。续跑指令（resume）是引擎内部的事，**整个**不进快照——
-    // 只从里面挑出血棘①的受害者，因为 UI 要写「谁摸这些牌」。
-    dice: dice && {
-      seat: dice.seat,
-      reason: dice.reason,
-      values: dice.values,
-      target: dice.resume.kind === "bloodthorn" ? dice.resume.target : undefined,
-    },
+    // 骰子当众掷：点数公开。接管窗口挂着时投挂起的那一掷，否则投上一批的最后一掷（`recordDice`）。
+    // 续跑指令（resume）是引擎内部的事，**整个**不进快照——只从里面挑出按点数摸牌的人，UI 要写「谁摸这些牌」。
+    // 挂起的那一掷就是开窗口那一批记下的 lastDice，戳沿用它的（窗口挂着时有人补喊，动画不重播）
+    dice: dice
+      ? { seat: dice.seat, reason: dice.reason, values: dice.values, target: diceTarget(dice.resume), rolledAt: state.lastDice?.rolledAt }
+      : state.lastDice,
+    // 你吃下这条链要掷几颗骰（伤逝）：与结算问同一个 `eatDice`。只在你是惩罚窗口的响应者时给
+    eatDice: b?.punish && state.pendingWindow?.type === "punishStack" && state.pendingWindow.actors.includes(seat)
+      ? eatDice(b, seat, b.punish) || undefined
+      : undefined,
     // 攒魂窗口：宣言当众、已摸张数公开（见 SoulHarvest 的注释）。queue/effectKey 是内部记账
     soulHarvest: sh && { seat: sh.seat, declared: sh.declared, drawn: sh.drawn },
     // 司夜②：只有「谁跟谁换」是公开的。`cardId` 是暗信息，绝不投影

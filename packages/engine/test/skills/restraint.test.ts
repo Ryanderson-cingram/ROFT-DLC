@@ -224,12 +224,12 @@ describe("忍戒：多摸那几张不是惩罚（01-P1），所以不会自我�
 });
 
 describe("忍戒 × 交回合：那一整套账在**弃完之后**才结（U6/U7b）", () => {
-  it("多摸完还没交回合 → 没有 unoGrace；弃完才有，且记的是受罚者", () => {
+  it("多摸完还没交回合 → 没有 unoGrace；弃完才有，且记的是链首（离场者 = 动作前的 currentSeat）", () => {
     const r = eat(opened());
     expect(r.state.board!.unoGrace).toBeUndefined();
     const done = discard(r.state, r.state.board!.hands[1].slice(0, 4).map((c) => c.id));
-    // passTurn 在弃完那一刻才跑：交出回合的是受罚者，补喊宽限记给他（U7b）
-    expect(done.state.board!.unoGrace?.seat).toBe(1);
+    // 回合在弃完那一刻才交接：离场的是打出链首那张的座位 0，补喊宽限记给他（U7b，与下一条的虚喊结算同一判据）
+    expect(done.state.board!.unoGrace?.seat).toBe(0);
   });
 
   it("链首的虚喊照样罚得到，只是**晚了一步**：结算在弃完那一刻，不在吃下那一刻（U6）", () => {

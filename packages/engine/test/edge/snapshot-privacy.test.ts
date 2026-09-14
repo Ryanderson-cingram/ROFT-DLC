@@ -6,7 +6,7 @@
  * 摸牌堆的牌 id。以后新增字段若不慎带出暗信息，这一条自动红。
  *
  * 每个中间态都同时含着暗信息与公开信息，所以场景表按「引擎里存在的挂起态」铺开：
- * 抽 3 选 1 / 惩罚窗口 / 司夜②换牌 / 洗牌②弃牌 / 影歌①攒魂 / 掷骰接管 /
+ * 抽 3 选 1 / 惩罚窗口 / 司夜②换牌 / 洗牌②弃牌 / 影歌①攒魂 / 掷骰接管 / 最近一次掷骰 /
  * 并列被劫营截断 / 单张待结算 / 终局 / 2 座位。
  */
 import { describe, expect, it } from "vitest";
@@ -55,6 +55,19 @@ function punishOpened(): GameState {
   return applyAction(s, { type: "playCards", seat: 0, cardIds: [p2.id] }, ctx()).state;
 }
 
+/** 血棘①当场结算完（场上没有强袭）：挂起态没有，只剩 `lastDice`。 */
+function drained(): GameState {
+  const s = table(three(), {
+    playedPile: [R7],
+    drawPile: filler(30),
+    skills: ["diamond-2", null, null],
+    revealed: [true, false, false],
+    statuses: [[], ["封印"], []],
+    sealedBy: [null, 0, null],
+  });
+  return applyAction(s, { type: "activateSkill", seat: 0, effectKey: "1" }, ctx()).state;
+}
+
 function won(): GameState {
   const last = card("R", "3");
   const s = table([[last], [card("Y", "1")], [card("Y", "2")]], { playedPile: [R7] });
@@ -101,6 +114,7 @@ const SCENARIOS: { name: string; state: GameState }[] = [
       pendingDice: { seat: 0, reason: "bloodthorn-drain", values: [2], resume: { kind: "bloodthorn", seat: 0, target: 2 } },
     }),
   },
+  { name: "最近一次掷骰（当场结算，只剩 lastDice）", state: drained() },
   { name: "并列整组落地后挂着劫营窗口", state: parallelInterrupted() },
   { name: "单张落地待结算（playPending）", state: singleInterrupted() },
   { name: "终局（有赢家）", state: won() },
@@ -122,6 +136,7 @@ describe("反向白名单：别人的手牌一个字节都不进快照", () => {
     expect(at("摸 N").board!.drawDiscard!.drawnIds).toEqual([drawnSecret.id, drawnSecret2.id]);
     expect(at("影歌").board!.soulHarvest!.queue).toEqual([1, 2]);
     expect(at("掷骰").pendingDice!.resume).toBeDefined();
+    expect(at("最近").lastDice).toBeDefined();
     expect(at("并列").board!.parallelPending!.cards).toHaveLength(2);
     expect(at("单张").board!.playPending).toBeDefined();
     expect(at("终局").phase).toBe("finished");
@@ -168,7 +183,7 @@ describe("中间态只投公开的那一半（字段白名单）", () => {
     { field: "swap", keys: ["seat", "target"], hidden: ["cardId"] },
     { field: "drawDiscard", keys: ["seat", "picks"], hidden: ["drawnIds", "resume"] },
     { field: "soulHarvest", keys: ["seat", "declared", "drawn"], hidden: ["queue", "effectKey"] },
-    { field: "dice", keys: ["seat", "reason", "values", "target"], hidden: ["resume"] },
+    { field: "dice", keys: ["seat", "reason", "values", "target", "rolledAt"], hidden: ["resume"] },
   ] as const)("$field 只有 $keys，$hidden 一律不投", ({ field, keys, hidden }) => {
     for (const seat of [0, 1, 2]) {
       const snap = projectView(s, seat) as unknown as Record<string, Record<string, unknown>>;

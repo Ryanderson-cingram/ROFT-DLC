@@ -34,8 +34,11 @@ const sealEffect = (b: Board, seat: number, data: SkillData): SkillEffect | unde
   const id = b.skills[seat];
   const def = id && b.revealed[seat] ? data.byId.get(id) : undefined;
   if (!def || sealedOff(b, seat, def)) return undefined;
-  return def.effects?.find((e) => e.kind === "status_grant" && e.window === "on_punish_resolve");
+  return def.effects?.find(isSealGrant);
 };
+
+/** 血棘那条的形状：`kind: status_grant` + `window: on_punish_resolve`。 */
+export const isSealGrant = (e: SkillEffect) => e.kind === "status_grant" && e.window === "on_punish_resolve";
 
 /**
  * 惩罚被吃下：若**链首**（01-P8，中间叠牌者有血棘无效）亮着血棘，封印受罚者。

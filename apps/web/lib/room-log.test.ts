@@ -63,6 +63,7 @@ const PAYLOAD: Record<string, Record<string, unknown>> = {
   stealSwapPeek: { seat: 0 },
   raidWindowOpened: { actors: [1], seat: 0, cards: [R7] },
   raided: { by: 1, card: R7, target: 3 },
+  raidPassed: { seat: 1 },
   handsShuffled: { seat: 3, counts: [7, 2, 4, 11] },
   drawDiscardOpened: { seat: 3, picks: 2 },
   dissentUsed: { seat: 1, direction: -1 },
@@ -136,7 +137,10 @@ describe("humanize（引擎事件 → 玩家语言）的覆盖率", () => {
 
   it("几条容易写错的逐字钉住", () => {
     expect(humanize(event("cardPlayed"), nameOf)).toEqual({ who: "阿柴", what: "打出 红 7，定色蓝" });
-    expect(humanize(event("sealed"), nameOf)?.what).toBe("被老白封印了技能");
+    // 封印那条一次写全（issue #15 第 2 条）：被动也关、没亮出的亮不出来、两条解封途径，且点名被封者
+    expect(humanize(event("sealed"), nameOf)?.what).toBe(
+      "被老白的血棘封印：主动、被动一起关着，没亮出的也亮不出来 · 解封（先到先解）：老白改封别人，或小满链首打出 +2/+4",
+    );
     // 远星：代价牌与「视为的那一段」都是公开的，摸的 2 张另有 cardsDrawn 事件
     expect(humanize(event("farstarUsed"), nameOf)?.what).toBe("远星：弃 黄 +2，视为跟着叠了一张黄 +4");
     // 劫营窗口：引擎发的是整组 `cards`。读成单数 `card` 时这里是 `cardLabel(undefined)`，
@@ -147,5 +151,30 @@ describe("humanize（引擎事件 → 玩家语言）的覆盖率", () => {
       who: "凛",
       what: "打出 红 7",
     });
+  });
+});
+
+describe("掷骰那几行要认得出是谁的技能（issue #15-1）", () => {
+  const line = (type: string, public_payload: Record<string, unknown>) =>
+    humanize({ id: 1, seq: 1, type, public_payload }, nameOf);
+
+  it("带起因技能：写成「技能名：掷骰 N」，接管重掷写「强袭：重掷 N」", () => {
+    expect(line("diceRolled", { seat: 0, reason: "bloodthorn-drain", values: [2], skillId: "diamond-2", target: 1 }))
+      .toEqual({ who: "凛", what: "血棘：掷骰 2", kind: "skill" });
+    expect(line("diceRolled", { seat: 2, reason: "damnation", values: [1, 0, 2], skillId: "heart-10" })?.what)
+      .toBe("伤逝：掷骰 1、0、2");
+    expect(line("diceRolled", { seat: 3, reason: "bloodthorn-drain-takeover", values: [0], skillId: "diamond-1" })?.what)
+      .toBe("强袭：重掷 0");
+  });
+
+  it("老事件（2026-09-14 之前）没有 skillId：只写动作；values 不是数组也不抛", () => {
+    expect(line("diceRolled", { seat: 1, reason: "assault-multiplier", values: [2] })?.what).toBe("掷骰 2");
+    expect(() => line("diceRolled", { seat: 1, reason: "assault-multiplier", values: "2" })).not.toThrow();
+  });
+
+  it("伤逝掷出全 0：「吃下惩罚 6 张」之后那句「摸了 0 张」要说得出为什么", () => {
+    expect(line("cardsDrawn", { seat: 2, count: 0, replacedBy: "伤逝" })?.what).toBe("摸了 0 张（按伤逝结算）");
+    // 没被改写的摸牌保持原样
+    expect(line("cardsDrawn", { seat: 2, count: 6 })?.what).toBe("摸了 6 张");
   });
 });

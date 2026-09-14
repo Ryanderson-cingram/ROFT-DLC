@@ -16,12 +16,15 @@ insert into auth.users (id, instance_id, aud, role, email, encrypted_password, c
 values
   ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'a@t.local', '', now(), now()),
   ('22222222-2222-2222-2222-222222222222', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'b@t.local', '', now(), now()),
-  ('33333333-3333-3333-3333-333333333333', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'c@t.local', '', now(), now());
+  ('33333333-3333-3333-3333-333333333333', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'c@t.local', '', now(), now())
+-- 本地库里 e2e 脚本可能已经建过这几个 id：撞上就沿用（这里的断言不看用户名）
+on conflict (id) do nothing;
 
 insert into public.profiles (id, username) values
   ('11111111-1111-1111-1111-111111111111', '小凛'),
   ('22222222-2222-2222-2222-222222222222', '阿柴'),
-  ('33333333-3333-3333-3333-333333333333', '路人甲');
+  ('33333333-3333-3333-3333-333333333333', '路人甲')
+on conflict (id) do nothing;
 
 /** 造一桌：房间 + 两个座位 + state + 若干事件。返回 room id。 */
 create or replace function pg_temp.make_room(

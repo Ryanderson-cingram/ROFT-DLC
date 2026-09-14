@@ -39,6 +39,7 @@
 | `priority` | 如血棘「优先其他技能」 |
 | `modifies` | 改摸数、改惩罚、改颜色规则等标签。`draw_obligation` 改的是**要不要摸**（U1 的强制性，神授♥5），不是摸几张——所以它不带 `layer` |
 | `option_of` | 本条子效果是**哪条主动的一个选项**（写那条主动的 `key`）。选项**被选中时才生效**，选的动作就是「发动那条主动并报这个选项的 key」。吟游♣5 的四支歌声、心火♥Q 的三选一都是这个形状 |
+| `after_used` | 本条子效果要等**同技能的某条一次性效果发动过**才生效（写那条的 `key`）。没发动过 = 本条不存在，只亮出不算。八门♠8 的五彩与摸牌 +1 是发动①的后果（2026-09-13，issue #15 第 3 条，见 04 ♠8 / 06-Q73） |
 | `procedure` | 仅当 `modifies` 含 `draw_procedure`（§7 的 L6）：这条后置程序**叫什么**，如忍戒 `draw_then_discard`。L6 不改数字，光有 `layer: [L6]` 说不出它到底改了什么执行方式 |
 | `grants` | 仅当 `kind: status_grant`：赋予[03 §4](./03-glossary.md) 的哪几个状态（如八门② `[五彩]`）。互斥与不叠层由 §4 统一兜底，本字段只说「给什么」 |
 | `immune` | **免疫**哪几个 [03 §4](./03-glossary.md) 的状态（专精♥9 免疫五彩）。谁来赋都挡得住——判定在 `canGrantStatus` 一处，赋状态的每条路径自动生效 |
@@ -60,10 +61,10 @@
 | `status_grant` | 赋予状态/标记 | — | 五彩、神化、同命 |
 | `meta_rule` | 修改全局或自身规则 | — | 吟游歌声、专精颜色 |
 
-**压制（Suppression）**：某窗口禁止主动技能。默认压制源：
+**压制（Suppression）**：某窗口关闭技能（惩罚回合只关主动；血棘封印连被动一起关，见 [01-P9/P14](./01-decided-rules.md)）。默认压制源：
 
-- 惩罚回合（阶段 1 关闭）  
-- 血棘封印  
+- 惩罚回合（阶段 1 关闭，只关主动）  
+- 血棘封印（主动、被动、亮出全关；解除条件见 [03 §4](./03-glossary.md)「封印」）  
 - 技能免疫（对你无效，你也不触发他人技能）  
 - 预兆「技能暂时失效」等  
 
@@ -120,7 +121,7 @@ Q&A：只能指定一名玩家的技能为**单体技能**。
 
 **位置**：★ / 神条目放在该条目要点之后；花色技能放在该花色表格后的「结构化标注」小节。围栏块靠块内的 `id` 与条目配对，位置只影响可读性。
 
-**字段**：只用 §1 的字段名，逐字沿用。技能级 `id`（必填）/ `category` / `reveal_window` / `force_reveal_ok` / `force_activate_ok` / `sealable` / `upgrade_to` / `pairs_with` / `reveal_when` / `notes` / `effects[]`；子效果级 `key` / `kind` / `window` / `cost` / `values` / `mark_cap` / `applies_to` / `targeting` / `once` / `stacks_with_turn_limit` / `suppression_exempt` / `priority` / `option_of` / `modifies` / `procedure` / `grants` / `immune` / `duration` / `layer`。**一个技能的每条子效果都要有自己的 `key`**（`1` / `2` / `3` / `passive` / `on_reveal`，与 04 散文里的 ①②③ 对应）。
+**字段**：只用 §1 的字段名，逐字沿用。技能级 `id`（必填）/ `category` / `reveal_window` / `force_reveal_ok` / `force_activate_ok` / `sealable` / `upgrade_to` / `pairs_with` / `reveal_when` / `notes` / `effects[]`；子效果级 `key` / `kind` / `window` / `cost` / `values` / `mark_cap` / `applies_to` / `targeting` / `once` / `stacks_with_turn_limit` / `suppression_exempt` / `priority` / `option_of` / `after_used` / `modifies` / `procedure` / `grants` / `immune` / `duration` / `layer`。**一个技能的每条子效果都要有自己的 `key`**（`1` / `2` / `3` / `passive` / `on_reveal`，与 04 散文里的 ①②③ 对应）。
 
 **完整度**：只有当条目的**全部**子效果都标注完时才写 `structured: true`。
 
@@ -134,7 +135,7 @@ Q&A：只能指定一名玩家的技能为**单体技能**。
 |---|---|---|
 | `once` | `once` / `once_per_player` / `per_player_count` / `unlimited` | 一次性 / 每名玩家限一次 / 玩家人数次 / 无限 |
 | `targeting` | `self` / `single` / `all_others` / `global` | 见 §4 |
-| `modifies` | `draw_count` / `draw_procedure` / `draw_obligation` / `punish_amount` / `card_value` / `color_rule` / `play_legality` / `turn_flow` / `dice` | 「改摸数、改惩罚、改颜色规则等标签」。`punish_amount` 改的是**喂给 L0 的那个数**（专精♥9 逐段免摸），不进 §7 的层级 |
+| `modifies` | `draw_count` / `draw_procedure` / `draw_obligation` / `punish_amount` / `card_value` / `color_rule` / `play_legality` / `play_count` / `turn_flow` / `dice` | 「改摸数、改惩罚、改颜色规则等标签」。`punish_amount` 改的是**喂给 L0 的那个数**（专精♥9 逐段免摸），不进 §7 的层级。`play_legality` 与 `play_count` 的分工见下方约定 |
 | `values` | 行内映射 `{ 键: 数字 }`，键取自：§7 的层名 `L0`–`L6`，或 `discard` / `draws` / `draws_partial` / `draws_combo` / `give` / `marks` / `marks_wild` / `dice` / `card_value` / `max` | 数值槽 |
 | `procedure` | `draw_then_discard`（忍戒♠J：多摸再弃等量）/ `hand_over`（近卫♥6：交手牌给链首）。新增一支要先加到这里 | L6 后置程序的名字 |
 | `grants` | 行内数组，取自 [03 §4](./03-glossary.md) 的状态表：`五彩` / `心盲` / `恋战` / `领域` / `同命` / `封印` | 赋予的状态 |
@@ -142,6 +143,7 @@ Q&A：只能指定一名玩家的技能为**单体技能**。
 | `mark_cap` | 行内映射 `{ 标记名: 上限 }`，键是 [03 §5](./03-glossary.md) 的标记名（中文，如 `{ 魂: 6 }`） | 标记上限 |
 | `applies_to` | `punish` / `skill` / `skill_others` / `rule`（行内数组） | 摸牌事件类型 |
 | `option_of` | 另一条子效果的 `key`（必须是同一技能里 `kind: active` 的那条） | 选项分支 |
+| `after_used` | 另一条子效果的 `key`（必须是同一技能里 `once: once` 的那条） | 发动过才生效 |
 
 约定（只是标注约定，不新增裁定）：
 
@@ -178,6 +180,15 @@ Q&A：只能指定一名玩家的技能为**单体技能**。
 - **`option_of` 指向的必须是同一技能里的一条主动**：选项本身不写 `kind: active`（它不是另一条主动，
   V7 的额度记在**父主动**头上）。牌桌上「现在选的是哪一支」按**技能**存一份（技能全场唯一，
   所以同一技能的选项天然只有一支生效，后选覆盖先选——06-Q66 的兜底口径正是这一条）
+- **`after_used` 指向的必须是同一技能里一条 `once: once` 的子效果**（2026-09-13，为八门♠8 补）：
+  「发动过」读的是那本整局一次的账（`Board.usedOnce`），只有 `once: once` 会记账；指向别的，本条永远不生效，生成器直接拒。
+  它与 `option_of` 是同一类闸门——「本条依赖同技能的另一条」——所以引擎在同一处判（`skills/live.ts`），
+  不另起一套；亮出（V3）与封印（P9）照旧先判。
+  **适用范围**：只给「在生效才起作用」的被动类子效果（被动、赋状态、改摸牌数…）用；**不能标在 `kind: active` 上**
+  （发动的路径不经 `liveDef`，生成器直接拒）。`actions/` 下几条按形状认的响应（劫营、远星、强袭接管…）目前也不经 `liveDef`，
+  要给它们标之前先把那一处换成 `liveDef`。
+  `usedOnce` 按**座位**记账：技能会换座位的机制（万变、S18c 重获）实现时，必须同时清掉该座位的记录，
+  否则前一个技能的 `1` 会满足新技能的 `after_used: 1`
 - **`reveal_when` 只跟着 `reveal_window` 走**：写了条件却没写窗口 = 条件挂空档，生成器直接拒。
   引擎的 V2 执行面按「窗口 + 条件」两步问（`skills/reveal.ts`），认不出的窗口一律**保守当作
   `own_turn`**——白名单没建执行面时，宁可少放行，也不静默给出一个谁都没实现的例外
@@ -185,6 +196,20 @@ Q&A：只能指定一名玩家的技能为**单体技能**。
   引擎从哪一头找都要能找到另一半（01-S13 的「亮出当下立刻决定」是**任一方**先亮出都触发）
 - `once` 只写**本技能自带的**次数上限。01-S18c「一次性 / 限次技能被重新获得时次数重置」是全局规则，不逐条重复
 - 01-V7「同一技能多条主动每回合只能选发动一条」由标注体现为：同一技能下 `kind: active` 且 `stacks_with_turn_limit: true` 的效果出现多条（如影歌 ①②）
+- **`play_legality` 与 `play_count` 是两件事**（2026-09-13，issue #15 第 4 条「专精会同时获得并列」）：
+  - `play_legality` = **某一张牌此刻能不能打**（单张合法性）：专精♥9②「当前色为你的色可打任意数字」、
+    司夜♣3③ 末牌放宽、远星♦J
+  - `play_count` = **一轮里一次合法打出几张**（01-G2，并列♥4 的三种形状）。
+    它**不是**「一回合出几轮」——那是神化（01-G1、§9「神化 = 多几轮出牌」）。将来标注神化
+    **不得**借用 `play_count`，否则神化的持有者会白拿并列的三种形状
+  - 原先两件事共用 `play_legality`，专精②与并列的围栏块逐字段相同，引擎按形状把多打权利也发给了专精。
+    这是标注词汇的澄清，**任何裁定都不变**
+- **引擎按完整判据元组认机制，不认技能 id**（2026-09-13，同上）：「形状」指引擎判据用到的**全部字段**
+  （`kind` / `window` / `modifies` / `targeting` / `duration` / `values` 的键…），不是单个标签。
+  **不同机制的判据元组不得相同**；`duration` 是合法的区分维度（专精②与司夜③都是 `meta_rule` + `play_legality`，
+  靠 `while_revealed` / `instant` 分开）。新标注一条子效果之前，先跑引擎的形状唯一性测试
+  （`packages/engine/test/skills/shapes.test.ts`）：新标注撞进了别的机制的判据，那里当场红；
+  有意的对称共用（合纵♠5 / 连横♠6 的②）在那张表里显式列出
 
 ---
 
@@ -203,7 +228,7 @@ L0 定型   事件类型（惩罚 / 技能 / 规则摸牌）+ 基础值
 L1 替换   整体改写计算的效果（伤逝：按牌面掷骰，+2 一颗 / +4 两颗，明文「不受其他技能影响」）
           → 命中 L1 直接得最终值，跳到 L5
 L2 加减   恩惠 −2 / 狂欢和2「所有摸牌+1」/ 狂欢和3「惩罚+1」/
-          吟游·活泼板 +1 / 八门 +1 / 寄生 +1 / 弃「异」每张 −1 …（同层全部累加）
+          吟游·活泼板 +1 / 八门 +1（①发动后）/ 寄生 +1 / 弃「异」每张 −1 …（同层全部累加）
 L3 倍率   吟游·战争序 ×2 …
           · **L2 → L3 的先后是裁定过的**（2026-08-02，原 06-Q62）：原话「×2 是惩罚最后计算的，
             即先计算加减」。例：链上 4 张 → 活泼板 +1 → 5 → 战争序 ×2 → **10**（不是 9）

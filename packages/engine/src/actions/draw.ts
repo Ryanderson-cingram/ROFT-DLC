@@ -99,7 +99,7 @@ export function drawCard(state: GameState, seat: number, ctx: Ctx): ApplyResult 
   if (playable) return { state: commit(state, { ...withCard, drawnPlayable: drawn[0] }, "play"), events };
   // 摸到的牌打不出去 → 回合直接结束，不必再点一次
   return {
-    state: commit(state, { ...withCard, drawnPlayable: null, ...passTurn(withCard, ctx.now, seat) }, "turnStart"),
+    state: commit(state, { ...withCard, drawnPlayable: null, ...passTurn(withCard, seat) }, "turnStart"),
     events,
   };
 }
@@ -118,7 +118,7 @@ export function endTurn(state: GameState, seat: number, ctx: Ctx): ApplyResult {
   if (b.punish) return reject(state, "must_stack");
   if (!b.drawnPlayable && mustDrawWhenStuck(b, seat)) return reject(state, "must_draw_first");
   return {
-    state: commit(state, { ...b, drawnPlayable: null, ...passTurn(b, ctx.now, seat) }, "turnStart"),
+    state: commit(state, { ...b, drawnPlayable: null, ...passTurn(b, seat) }, "turnStart"),
     events: [{ type: "turnEnded", public: { seat } }],
   };
 }

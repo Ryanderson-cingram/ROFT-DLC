@@ -1,6 +1,6 @@
 import { applySeal } from "./bloodthorn.ts";
 import { drawCards, drawEvents, giveTo } from "./draw.ts";
-import { damnationModifier } from "../skills/damnation.ts";
+import { damnationDice, damnationModifier } from "../skills/damnation.ts";
 import {
   acceptDiscardCount, DISSENT, dissentEffect, dissentMarksAvailable, isAccept, payDissent,
 } from "../skills/dissent.ts";
@@ -139,8 +139,11 @@ function farstarEffect(b: Board, seat: number, data: SkillData): SkillEffect | u
   const id = b.skills[seat];
   const def = id && b.revealed[seat] ? data.byId.get(id) : undefined;
   if (!def || sealedOff(b, seat, def)) return undefined;
-  return def.effects?.find((e) => e.kind === "response" && !!e.modifies?.includes("color_rule"));
+  return def.effects?.find(isFarstar);
 }
+
+/** 远星那条的形状：`kind: response` + `modifies` 含 `color_rule`。 */
+export const isFarstar = (e: SkillEffect) => e.kind === "response" && !!e.modifies?.includes("color_rule");
 
 /** 看**链尾那段**（上家打进链的那张）：视为叠出去的那张与它同面（+2 → +2，+4 → +4）。 */
 const tailFace = (chain: PunishChain): PunishFace => chain.segments[chain.segments.length - 1].face;
@@ -317,6 +320,14 @@ export function claimTimeout(state: GameState, action: { windowId: string }, ctx
   return settle(state, w.actors[0], w.defaultChoice, ctx);
 }
 
+/**
+ * `seat` 此刻吃下这条链时伤逝要掷几颗骰；0 = 不掷，照张数摸。先落 01-P14 的封印再问——
+ * 血棘链首打伤逝受罚者时伤逝这一次已被封，不掷。
+ * `settle` 与快照给受罚者看的预览（`projectView` 的 `eatDice`）都问它，按钮上写的与真掷的永远是一个数。
+ */
+export const eatDice = (b: Board, seat: number, chain: PunishChain): number =>
+  damnationDice(applySeal(b, chain.initiator, seat).board, seat, chain);
+
 function settle(state: GameState, seat: number, choice: string, ctx: Ctx): ApplyResult {
   const b = state.board!;
   const chain = b.punish!;
@@ -376,7 +387,8 @@ function settle(state: GameState, seat: number, choice: string, ctx: Ctx): Apply
   // 伤逝♥10（01-P13 / 02 §7 L1）：把「按链上张数掷骰」的结果先算好再交给层级机器。
   // 随机不能进 `resolveDrawCount`（那是纯函数），所以走 `mods` 这条口子——
   // L1 一命中就直接得最终值并跳到 L5，恩惠与吟游的修正全都不作数。
-  const damnation = damnationModifier(dissent.board, seat, chain, ctx.rng);
+  // 掷骰要先于摸牌（摸牌见底会洗牌，也吃 rng），事件排在封印之后、摸牌之前。
+  const damnation = damnationModifier(dissent.board, seat, eatDice(b, seat, chain), ctx);
   // 专精♥9（06-Q67/Q68）：**逐段**免掉自己专精色的那几张 +2，改的是喂给 L0 的数，
   // L0–L6 一行不动；全免则**整个摸牌事件跳过**（同狂欢和4 / 06-Q27），不是「摸 0 张」。
   // 链上贡献一张不减——下家读到的仍是 `chain.total`（Q68 的两条推论）。
@@ -388,7 +400,7 @@ function settle(state: GameState, seat: number, choice: string, ctx: Ctx): Apply
       { kind: "punish", base, seat },
       ctx.rng,
       // 伤逝的 L1 与异议的 L2 同时在场是造不出来的（S2b 技能全场唯一），摊在一起无害
-      [...damnation, ...dissent.mods],
+      [...damnation.mods, ...dissent.mods],
     );
   const eaten: Board = {
     ...board,
@@ -400,6 +412,7 @@ function settle(state: GameState, seat: number, choice: string, ctx: Ctx): Apply
     { type: "punishAccepted", public: { seat, total: chain.total, segments: chain.segments } },
     ...sealing.events,
     ...dissent.events,
+    ...damnation.events,
     // 全免时连摸牌事件都不发（事件根本没发生）
     ...(skip ? [] : drawEvents(seat, drawn, reshuffledOrder, resolution.replacedBy)),
   ];
@@ -416,7 +429,7 @@ function settle(state: GameState, seat: number, choice: string, ctx: Ctx): Apply
   if (plan) return openHandOver(state, eaten, seat, plan, ctx, events);
   return {
     // passTurn 读**摸完之后**的手牌（U6 的声明结算按最终张数判），所以传 eaten 而不是 board
-    state: commit(state, { ...eaten, ...passTurn(eaten, ctx.now, seat) }, "turnStart"),
+    state: commit(state, { ...eaten, ...passTurn(eaten, seat) }, "turnStart"),
     events,
   };
 }

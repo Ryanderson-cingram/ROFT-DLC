@@ -15,39 +15,47 @@
  *
  * L1 一命中就直接得最终值并跳到 L5（见 `resolveDrawCount`），所以恩惠的 −2、吟游的
  * 活泼板/战争序全都不作数——这正是 P13 要的「忽略一切改摸数」。
+ *
+ * 骰子是当众掷的：走 `publicRoll` 发 `diceRolled`（issue #15-1，从前直接掷、不发事件，牌桌与记录都看不见）。
+ * **不开**强袭②的接管窗口——卡面「不受其他技能影响」，06-Q74 暂按不可接管。
  */
-import { rollDice, sealedOff } from "../actions/dice.ts";
+import { publicRoll } from "../actions/dice.ts";
 import { SKILL_DATA } from "./draw-passives.ts";
+import { liveDef } from "./live.ts";
 import type { SkillData } from "./draw-passives.ts";
 import type { DrawModifier } from "./primitives/draw-modifier.ts";
 import type { SkillEffect } from "./types.ts";
-import type { Board, PunishChain } from "../types.ts";
+import type { Board, Ctx, EngineEvent, PunishChain } from "../types.ts";
 
 /** 按定义找，不认技能 id：`kind: replacement` + 改 `draw_count` + 落 L1 的那一条。 */
-const isReplacement = (e: SkillEffect) =>
+export const isReplacement = (e: SkillEffect) =>
   e.kind === "replacement" && !!e.modifies?.includes("draw_count") && !!e.layer?.includes("L1");
 
 /**
- * 吃下惩罚的人身上有没有伤逝；有就掷好骰、给出那条 L1 修正。
- * 返回空数组 = 没有（绝大多数情况），调用方原样把它摊进 `mods`。
+ * `seat` 吃下 `chain` 要掷几颗骰：每段 `+2` 一颗、`+4` 两颗。0 = 伤逝管不到这一次（没有 / 没亮出 / 被封印）。
+ * 调用方要传**封印落地之后**的牌桌（01-P14），见 `punish.ts::eatDice`。
+ */
+export function damnationDice(b: Board, seat: number, chain: PunishChain, data: SkillData = SKILL_DATA): number {
+  // V3 没亮出 / P9 封印 → 对局面毫无影响（`liveDef`）
+  if (!liveDef(b, seat, data)?.effects?.some(isReplacement)) return 0;
+  return chain.segments.reduce((n, s) => n + (s.face === "+4" ? 2 : 1), 0);
+}
+
+/**
+ * 掷 `dice` 颗三面骰（01-R1，每颗 0/1/2）并求和，给出那条 L1 修正与掷骰事件。
+ * `dice` 为 0 = 伤逝不管这次（绝大多数情况），两样都是空的，调用方照样原样摊开。
  *
- * 每段 `+2` 掷 1 颗、`+4` 掷 2 颗三面骰（01-R1，每颗 0/1/2）并求和——**可以掷出 0**，
- * 那就是一张都不摸，赌的就是这个（同强袭①的 0 倍）。
+ * **可以掷出 0**，那就是一张都不摸，赌的就是这个（同强袭①的 0 倍）。
  */
 export function damnationModifier(
   b: Board,
   seat: number,
-  chain: PunishChain,
-  rng: () => number,
+  dice: number,
+  ctx: Ctx,
   data: SkillData = SKILL_DATA,
-): DrawModifier[] {
-  const id = b.skills[seat];
-  // V3：没亮出的技能对局面毫无影响
-  const def = id && b.revealed[seat] ? data.byId.get(id) : undefined;
-  if (!def || def.structured !== true || sealedOff(b, seat, def)) return [];
-  const effect = (def.effects ?? []).find(isReplacement);
-  if (!effect) return [];
-  const dice = chain.segments.reduce((n, s) => n + (s.face === "+4" ? 2 : 1), 0);
-  const values = rollDice(rng, dice);
-  return [{ layer: "L1", source: def.name, value: values.reduce((a, n) => a + n, 0) }];
+): { mods: DrawModifier[]; events: EngineEvent[] } {
+  const def = dice > 0 ? liveDef(b, seat, data) : undefined;
+  if (!def) return { mods: [], events: [] };
+  const { values, event } = publicRoll(b, seat, "damnation", dice, ctx);
+  return { mods: [{ layer: "L1", source: def.name, value: values.reduce((a, n) => a + n, 0) }], events: [event] };
 }

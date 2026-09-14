@@ -121,8 +121,8 @@ with doc as (select $skill_defs${
       "name": "迫近",
       "suit_rank": "♥2",
       "status": "❓",
-      "summary": "可明置同色递增 0→9；每明置 9 可接管他人各一次",
-      "caveats": "接管是否占被接管者回合；与明示洗牌",
+      "summary": "依次明置数字 0→9（**不限颜色**）；每明置一张 9：翻牌堆顶直到翻出与数字串同色的牌（保留最后一张），这些牌任意发给任意玩家，最后弃置明置的 0–9（2026-08-23 改文，#16；原「接管」删除）",
+      "caveats": "混色数字串算什么色（06-Q75）；「保留最后一张」（Q76）；翻牌与分发的边界（Q77）；明置的时机与次数（Q78）",
       "structured": false
     },
     {
@@ -169,7 +169,7 @@ with doc as (select $skill_defs${
           "once": "unlimited",
           "stacks_with_turn_limit": false,
           "modifies": [
-            "play_legality"
+            "play_count"
           ],
           "duration": "while_revealed"
         }
@@ -314,7 +314,7 @@ with doc as (select $skill_defs${
       "suit_rank": "♥9",
       "status": "✅/❓",
       "summary": "亮出时底牌定色；该色 +2 **打得出但你不摸**（2026-08-02，原 06-Q67；混色链的边界见 Q68）；当前色为你的色可打任意数字；变色只能选你的色；免疫五彩",
-      "caveats": "与古神「变色皆毒」",
+      "caveats": "与古神「变色皆毒」；Q&A A28「抽到变色牌可选任意色」与卡面（3）字面相反（06-Q72）",
       "effects": [
         {
           "key": "on_reveal",
@@ -863,9 +863,9 @@ with doc as (select $skill_defs${
       "id": "spade-8",
       "name": "八门",
       "suit_rank": "♠8",
-      "status": "✅",
-      "summary": "一次性摸 8 弃 8（不受其他技能）；回合结束获五彩且所有摸牌+1",
-      "caveats": null,
+      "status": "✅/❓",
+      "summary": "一次性摸 8 弃 8（不受其他技能），**发动后**回合结束获五彩且所有摸牌+1；只亮出不发动什么都不给（2026-09-13，#15）",
+      "caveats": "+1 从哪一刻起、封印与重获后还在不在（06-Q73）",
       "effects": [
         {
           "key": "1",
@@ -892,6 +892,7 @@ with doc as (select $skill_defs${
           "targeting": "self",
           "once": "unlimited",
           "stacks_with_turn_limit": false,
+          "after_used": "1",
           "grants": [
             "五彩"
           ],
@@ -907,6 +908,7 @@ with doc as (select $skill_defs${
           "targeting": "self",
           "once": "unlimited",
           "stacks_with_turn_limit": false,
+          "after_used": "1",
           "modifies": [
             "draw_count"
           ],
@@ -1171,9 +1173,9 @@ with doc as (select $skill_defs${
       "id": "club-6",
       "name": "伪神",
       "suit_rank": "♣6",
-      "status": "✅",
-      "summary": "摸 1 明置；重复色弃置按张数奖励；算神（黄昏/互挑）；陨满不算神但效果保留",
-      "caveats": null,
+      "status": "✅/❓",
+      "summary": "摸 1 明置；明置中出现重复色则全部弃置；**每有 1 张明置，你的摸牌数 +1**；明置满 5 张永久获 1 枚神化并弃置（2026-08-23 改文，#16；原「弃置时按张数奖励」删除）；算神（黄昏/互挑）；陨满不算神但效果保留",
+      "caveats": "摸牌数 +1 的范围与发动那一张（06-Q79）；第 5 张撞色的先后与无色牌（Q80）；「永久」神化（Q81）",
       "structured": false
     },
     {
@@ -1182,7 +1184,7 @@ with doc as (select $skill_defs${
       "suit_rank": "♣7",
       "status": "❓",
       "summary": "所有人扣置 1，你选择交给各自上家或下家",
-      "caveats": null,
+      "caveats": "时机与次数、含不含自己、方向逐人还是统一、交出去进哪（06-Q87）",
       "structured": false
     },
     {
@@ -1200,7 +1202,7 @@ with doc as (select $skill_defs${
       "suit_rank": "♣9",
       "status": "❓",
       "summary": "开局亮出掷 2 定预兆；之后匹配两次：开预兆 / 化身邪神",
-      "caveats": "与开局发技能顺序",
+      "caveats": "与开局发技能顺序；「第一次/第二次」、强袭接管、预兆持续时间（06-Q88）",
       "upgrade_to": "god-omorph",
       "structured": false
     },
@@ -1218,8 +1220,8 @@ with doc as (select $skill_defs${
       "name": "无念",
       "suit_rank": "♣J",
       "status": "❓",
-      "summary": "回合开始掷 2 记总和（0 清空）；一次性摸总和，每 5 张一神化",
-      "caveats": null,
+      "summary": "回合开始掷 2 记总和（0 清空）；一次性摸**两倍**总和，每 5 张一神化（2026-08-23 改文，#16：原为摸总和）",
+      "caveats": "两倍与摸牌层级、「每摸五张」数哪个数（06-Q84）；「掷出了 0」（Q85）",
       "structured": false
     },
     {
@@ -1227,8 +1229,8 @@ with doc as (select $skill_defs${
       "name": "降临",
       "suit_rank": "♣Q",
       "status": "❓",
-      "summary": "摸 2 展示，同色则视为洗牌且人人神化；每次成功后需额外多摸 1",
-      "caveats": "与真洗牌牌、神化上限",
+      "summary": "摸 2 展示，同色则视为洗牌且人人神化；每成功一次，**之后发动时展示的牌多摸 1 张**（2026-08-23 改文，#16：不是成功当场补摸）",
+      "caveats": "张数累加与判同色（06-Q82）；「视为打出洗牌」的形状（Q83）",
       "structured": false
     },
     {
@@ -1254,9 +1256,9 @@ with doc as (select $skill_defs${
       "id": "god-omorph",
       "name": "✣邪神 Omorph",
       "suit_rank": "神",
-      "status": "✅",
-      "summary": "1. 回合开始可掷骰一次，获点数枚「颠」（可当作异/盗/魂/形）。2. 获得任意标记时额外 +1（陨除外）。3. 若有强袭♦1：可控制其是否帮你改掷骰；强袭改为可重掷两次并任选结果；强袭胜利时你同时胜利。",
-      "caveats": null,
+      "status": "✅/❓",
+      "summary": "1. 回合开始可掷骰一次，获点数枚「颠」（可当作异/盗/魂/形；**当作魂最多 3 次**，2026-08-23 改文 #16）。2. 获得任意标记时额外 +1（陨除外）。3. 若有强袭♦1：可控制其是否帮你改掷骰；强袭改为可重掷两次并任选结果；强袭胜利时你同时胜利。",
+      "caveats": "「魂（最多3次）」管哪几种、「次」怎么数、颠当魂的前提（06-Q86）；本币与颠谁先扣（06-Q48）。",
       "structured": false
     },
     {

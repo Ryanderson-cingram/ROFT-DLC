@@ -11,6 +11,8 @@ import type { NameOf } from "@/lib/hud-copy";
 type Props = {
   snapshot: ClientSnapshot;
   nameOf: NameOf;
+  /** 座位是不是 AI，原样交给轮转轨画角标（见 `<TurnDial>`）。 */
+  isBot?: (seat: number) => boolean;
   names: Record<string, string>;
   /** 跑马灯与记录抽屉的数据源；缺席（测试里）就不渲染跑马灯。 */
   roomId?: string | null;
@@ -37,6 +39,7 @@ type Props = {
 export function GameTable({
   snapshot,
   nameOf,
+  isBot,
   names,
   roomId,
   onSkillClick,
@@ -51,13 +54,14 @@ export function GameTable({
       <TurnDial
         snapshot={snapshot}
         nameOf={nameOf}
+        isBot={isBot}
         onSkillClick={onSkillClick}
         inert={inert}
       >
         <Ticker roomId={roomId} snapshot={snapshot} names={names} />
       </TurnDial>
       <main className="table" inert={inert}>
-        {snapshot.punish && <PunishChain punish={snapshot.punish} nameOf={nameOf} />}
+        {snapshot.punish && <PunishChain punish={snapshot.punish} nameOf={nameOf} eatDice={snapshot.eatDice} />}
         <CardRiver snapshot={snapshot} nameOf={nameOf} onOpenPile={onOpenPile} />
         {children}
       </main>

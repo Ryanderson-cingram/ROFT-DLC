@@ -12,6 +12,19 @@ import type { ApplyResult, Board, Ctx, GameState } from "../types.ts";
 
 const CATCH_DRAW = 2; // U7
 
+/** 抓成立时目标要摸的那一笔（U7：规则摸牌，非惩罚 P1）。`catchUno` 与 `catchLands` 共用这一处。 */
+const catchReq = (target: number) => ({ kind: "rule", base: CATCH_DRAW, seat: target, reason: "unoPenalty" }) as const;
+
+/**
+ * 抓了能不能罚到至少一张（06-Q89 暂按）。摸不到时 `catchUno` 必拒（deck_empty），
+ * 所以 `legalActions` 问这里，不给一条一定会被拒的抓——人类不会看到点了就报错的按钮，
+ * AI 也不会每次唤醒都撞同一堵墙。
+ *
+ * 直接空跑 `drawCards` 而不是手抄「摸牌堆空、洗不回来」：洗牌次数上限、修正层、牌顶留一张
+ * 这些条件都只在那一处。ponytail: rng 只决定洗回来的顺序，不决定摸到几张，所以传常数。
+ */
+export const catchLands = (b: Board, target: number) => drawCards(b, catchReq(target), () => 0).drawn.length > 0;
+
 /**
  * version+1 但保留窗口。窗口 id 默认由 version 派生，所以涨版本前先把当下的 id
  * **冻进窗口**——不然抓一次漏喊就会让全场正在响应的人拿到 `stale_window`，
@@ -85,7 +98,7 @@ export function catchUno(state: GameState, action: { seat: number; target: numbe
 
   // 01-S17b ⑤：只剩最后一张没喊 UNO 被抓 → 这 2 张一定要摸，神授也免不掉
   const { board, drawn, reshuffledOrder } =
-    drawCards(b, { kind: "rule", base: CATCH_DRAW, seat: target, reason: "unoPenalty" }, ctx.rng);
+    drawCards(b, catchReq(target), ctx.rng);
   // 一张都摸不到时局面纹丝不动，而目标仍然「持 1 张未喊」——放行等于给了一条可以无限
   // 重复、每次都涨 version 的动作。罚不到就不受理（牌堆枯竭本身会走 U8 的平局收场）。
   if (drawn.length === 0) return reject(state, "deck_empty");

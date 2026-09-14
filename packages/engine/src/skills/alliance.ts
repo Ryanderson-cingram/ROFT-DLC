@@ -19,6 +19,7 @@ import { WINDOW_MS, commit, reject, windowIdOf } from "../legal.ts";
 import { SKILL_DATA } from "./draw-passives.ts";
 import { paramsOfEffect } from "./params.ts";
 import { suppressionOf } from "./primitives/suppression.ts";
+import { liveDef } from "./live.ts";
 import type { SkillData } from "./draw-passives.ts";
 import type { SkillEffect } from "./types.ts";
 import type { ApplyResult, Board, Card, Ctx, EngineEvent, Face, GameState } from "../types.ts";
@@ -35,15 +36,13 @@ const isFunctionCard = (c: Card) => FUNCTION_FACES.has(c.face);
 function offerEffect(b: Board, seat: number, data: SkillData): SkillEffect | undefined {
   // 06-Q70：结盟与②互斥（卡面「相应则换牌…；**无响应**则每张功能牌后摸弃」）
   if (b.alliance?.allied === true) return undefined;
-  const id = b.skills[seat];
-  if (!id || !b.revealed[seat]) return undefined;
-  const def = data.byId.get(id);
-  if (!def || def.structured !== true) return undefined;
-  if (def.sealable !== false && suppressionOf(b, seat).includes("sealed")) return undefined;
-  return (def.effects ?? []).find(
-    (e) => e.kind === "passive" && e.window === "after_play" && e.values?.draws !== undefined,
-  );
+  // V3 / P9 由 `liveDef` 一处判
+  return liveDef(b, seat, data)?.effects?.find(offersDrawDiscard);
 }
+
+/** ②那条的形状：`kind: passive` + `window: after_play` + `values.draws`（合纵、连横两条有意同形）。 */
+export const offersDrawDiscard = (e: SkillEffect) =>
+  e.kind === "passive" && e.window === "after_play" && e.values?.draws !== undefined;
 
 /**
  * 这次打出的牌该给几张摸弃（0 = 不触发）。

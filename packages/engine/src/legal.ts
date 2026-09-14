@@ -160,16 +160,25 @@ export const nextSeat = (b: Board, from = b.currentSeat, step = 1) => {
  */
 export const passTurn = (
   b: Board,
-  now: string,
   from = b.currentSeat,
   step = 1,
-): Pick<Board, "currentSeat" | "activatedThisTurn" | "saidUno" | "unoThisTurn" | "unoGrace"> => ({
+): Pick<Board, "currentSeat" | "activatedThisTurn" | "saidUno" | "unoThisTurn" | "turn"> => ({
   currentSeat: nextSeat(b, from, step),
   activatedThisTurn: b.activatedThisTurn.map(() => false),
   saidUno: b.saidUno.map((v, i) => v && b.hands[i].length === 1),
   // 「本回合按过」的额度跟 `activatedThisTurn` 一起清零：存续下去的只有声明本身
   unoThisTurn: b.saidUno.map(() => false),
-  // U7b：交回合后给离场者 1 秒补喊。无条件开——他此刻是不是持 1 张无所谓，
-  // `catchable` 本来就还要看手牌数，这里只负责「谁、到什么时候之前抓不得」。
-  unoGrace: { seat: from, until: new Date(Date.parse(now) + UNO_GRACE_MS).toISOString() },
+  // 回合序号：劫营打断者/洗牌取消者的下家恰好是被打断的人时，currentSeat 不变，
+  // 但回合确实交接过了——`turnPassed` 靠它认出来
+  turn: (b.turn ?? 0) + 1,
 });
+
+/**
+ * 这次动作有没有交接回合。回合末的三笔账（U6 虚喊结算、U7b 补喊宽限、`turn_end` 赋状态）
+ * 都只认这一个判据，离场者一律是**动作之前的 `currentSeat`**。
+ *
+ * 两条路都算：换了人（出牌/吃罚/叠链接管——叠链不走 `passTurn`）；或者 `passTurn` 把回合
+ * 又交回同一个人（3 人局里劫营打断者恰是被打断者的上家，01-G5「从打断者的下家继续」）。
+ */
+export const turnPassed = (b0: Board, b1: Board) =>
+  b1.currentSeat !== b0.currentSeat || (b1.turn ?? 0) !== (b0.turn ?? 0);

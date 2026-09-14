@@ -110,7 +110,7 @@ export function settleHandOver(
  * `passTurn` 读的是**交完之后**的手牌，U6 的声明按最终张数结算。
  */
 const finish = (state: GameState, b: Board, seat: number, ctx: Ctx, events: EngineEvent[]): ApplyResult => ({
-  state: commit(state, { ...b, ...passTurn(b, ctx.now, seat) }, "turnStart"),
+  state: commit(state, { ...b, ...passTurn(b, seat) }, "turnStart"),
   events,
 });
 

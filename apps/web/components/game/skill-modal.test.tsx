@@ -1,10 +1,13 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { dockSlots } from "@/lib/dock-slots";
 import { CREED, CREED_FOOTNOTE } from "@/lib/skills";
+import { FIXTURE_NAMES, PLAYERS, makeSnapshot } from "@/test-support/snapshot";
 import { SkillModal } from "./skill-modal";
 
 const base = {
+  seat: 0,
   revealed: true,
   activatedThisTurn: false,
   marks: {},
@@ -71,10 +74,53 @@ describe("SkillModal · 技能详情", () => {
     expect(container.querySelector(".sk__meta .num")?.textContent).toBe("1 / 1");
   });
 
-  it("状态写得出「被谁封的」与解封条件（sealedBy + nameOf）", () => {
-    render(<SkillModal {...base} skillId="heart-1" revealed={false} sealedBy={3} nameOf={() => "老白"} />);
-    expect(screen.getByText("被老白的血棘封印了 · 解封条件：老白改封别人")).toBeTruthy();
+  const names = (seat: number) => FIXTURE_NAMES[PLAYERS[seat]?.userId ?? ""] ?? `座位 ${seat + 1}`;
+  const statusText = (container: ParentNode) =>
+    [...container.querySelectorAll(".sk__meta > div")].find((d) => d.firstElementChild?.textContent === "状态")
+      ?.lastElementChild?.textContent ?? "";
+
+  // issue #15 第 2 条：原来只写了「老白改封别人」，漏了 01-P14 的自救那条，玩家只能干等
+  it("自己被封：状态写全被动也关、没亮出的亮不出、两条解封途径（自救那条写「你」）", () => {
+    const { container } = render(
+      <SkillModal {...base} skillId="heart-5" revealed={false} seat={0} youSeat={0} sealedBy={3} nameOf={names} />,
+    );
+    const status = statusText(container);
+    expect(status).toContain("被动一起关着");
+    expect(status).toContain("没亮出的也亮不出来");
+    expect(status).toContain("老白改封别人");
+    expect(status).toContain("你链首打出 +2/+4");
     expect(screen.getByText("未亮出")).toBeTruthy();
+  });
+
+  // 座位卡上谁的技能徽都点得开：看别人的弹窗写「你链首打出」就是对错人说话
+  it("看别人被封的弹窗：点名被封者，不出现「你」", () => {
+    const { container } = render(<SkillModal {...base} skillId="heart-5" seat={2} youSeat={0} sealedBy={3} nameOf={names} />);
+    const status = statusText(container);
+    expect(status).toContain("小满链首打出 +2/+4");
+    expect(status).not.toContain("你");
+  });
+
+  // 页面的接法：状态行来自 sealNote，L2 理由照抄坞左槽（`skillModalProps`）。两处不许说同一句
+  it("自己被封：理由（L2）只是短句，封印说明整个弹窗里只出现一次", () => {
+    const snap = makeSnapshot({
+      players: PLAYERS.map((p) => (p.seat === 0 ? { ...p, skillId: "heart-5", statuses: ["封印"], sealedBy: 3 } : p)),
+      legalActions: [{ type: "drawCard", seat: 0 }],
+    });
+    const { container } = render(
+      <SkillModal
+        {...base}
+        skillId="heart-5"
+        youSeat={0}
+        sealedBy={3}
+        nameOf={names}
+        reason={dockSlots(snap, names).skill.reason}
+      />,
+    );
+    expect(statusText(container)).toContain("链首打出 +2/+4");
+    const l2 = container.querySelector(".sk__l2")?.textContent ?? "";
+    expect(l2).toContain("封印");
+    expect(l2).not.toContain("解封");
+    expect(container.textContent!.split("一起关").length - 1).toBe(1);
   });
 
   it("未亮出且没被封 → 状态是「未亮出 · 亮出来才会生效」", () => {
@@ -122,11 +168,11 @@ describe("SkillModal · 技能详情", () => {
 
   it("纯被动没有发动按钮，改成一行说明；L2 写不可用原因", () => {
     const { container } = render(
-      <SkillModal {...base} skillId="heart-1" reason="被血棘封印：技能连被动一起关着" />,
+      <SkillModal {...base} skillId="heart-1" reason="技能封印中" />,
     );
     expect(container.querySelector(".sk__acts")).toBeNull();
     expect(screen.getByText("被动技能：不用手动发动")).toBeTruthy();
-    expect(container.querySelector(".sk__l2")?.textContent).toBe("被血棘封印：技能连被动一起关着");
+    expect(container.querySelector(".sk__l2")?.textContent).toBe("技能封印中");
   });
 
   it("第二个页签「四句总则」逐字取自 lib/skills.ts", async () => {

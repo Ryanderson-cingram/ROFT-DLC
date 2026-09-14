@@ -17,6 +17,7 @@ import { SKILL_DATA } from "./draw-passives.ts";
 import { suppressionOf } from "./primitives/suppression.ts";
 import type { SkillData } from "./draw-passives.ts";
 import type { DrawRequest } from "./primitives/draw-modifier.ts";
+import type { SkillEffect } from "./types.ts";
 import type { Board } from "../types.ts";
 
 /** 这个座位手上还有能打的牌吗（含状态限制）。 */
@@ -33,8 +34,11 @@ const optionalDraw = (b: Board, seat: number, data: SkillData): boolean => {
   const def = data.byId.get(id);
   if (!def || def.structured !== true) return false;
   if (def.sealable !== false && suppressionOf(b, seat).includes("sealed")) return false;
-  return (def.effects ?? []).some((e) => e.modifies?.includes("draw_obligation"));
+  return (def.effects ?? []).some(waivesDrawObligation);
 };
+
+/** 神授那条的形状：`modifies` 含 `draw_obligation`。 */
+export const waivesDrawObligation = (e: SkillEffect) => !!e.modifies?.includes("draw_obligation");
 
 /**
  * **01-S17b 的五种情形**：只有它们是「一定要摸」。这是那五条**唯一**的机读落点。

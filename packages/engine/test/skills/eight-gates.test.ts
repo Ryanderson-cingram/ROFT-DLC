@@ -4,7 +4,9 @@
  *
  * ① 一次性摸 8 弃 8：走 `drawDiscard` 那**一个**窗口（03 §2），
  *   「不受其他技能影响」按 L1 替换落地——连自己②的「所有摸牌 +1」都不加（06-Q69）。
- * ② 回合结束获五彩（03 §4 的互斥照旧兜底）+ 所有摸牌 L2 +1。
+ * ② 回合结束获五彩（03 §4 的互斥照旧兜底）+ 所有摸牌 L2 +1——**发动过①才有**（`after_used: 1`）。
+ *   2026-09-13 修订裁定（issue #15 第 3 条「八门只亮出了技能没有发动就获得了五彩」，04 ♠8 / 06-Q69 / Q73）：
+ *   只亮出不发动什么都不给；时点暂按「+1 发动即生效、五彩在之后每个自己回合结束幂等补上」。
  *
  * 五彩本身**能干什么**（不能打只靠颜色接上的牌、变色牌不能改色）钉在 `statuses.test.ts`。
  */
@@ -18,7 +20,7 @@ const filler = (n: number) => Array.from({ length: n }, () => card("G", "9"));
 /** 起手 3 张，够挑「刚摸的 + 原本就有的」混着弃。 */
 const HAND = () => [card("R", "3"), card("R", "4"), card("B", "5")];
 
-/** 座位 0 亮着八门、轮到他，牌堆 40 张。 */
+/** 座位 0 亮着八门、轮到他，牌堆 40 张。**没发动过①**（②的测试用 `used` 预置那本账）。 */
 const seated = (over: Partial<Board> = {}, skills: (string | null)[] = ["spade-8", null, null]): GameState =>
   table([HAND(), [card("Y", "1")], [card("Y", "2")]], {
     playedPile: [R7],
@@ -27,6 +29,10 @@ const seated = (over: Partial<Board> = {}, skills: (string | null)[] = ["spade-8
     revealed: skills.map((s) => s !== null),
     ...over,
   });
+
+/** ①已经发动过（整局一次的账记上了）——②的前提。 */
+const used = (over: Partial<Board> = {}, skills?: (string | null)[]) =>
+  seated({ usedOnce: [{ "1": true }, {}, {}], ...over }, skills);
 
 const activate = (s: GameState, seat = 0) =>
   applyAction(s, { type: "activateSkill", seat, effectKey: "1" }, ctx());
@@ -84,14 +90,14 @@ describe("八门①：一次摸 8，再从整副手牌里挑 8 张弃掉（03 §
   });
 
   it("「不受其他技能影响」= L1：自己②的「所有摸牌 +1」也加不上去（摸 8 不是 9）", () => {
-    // ②是 while_revealed 的 L2 +1，亮着就在场——普通摸牌确实变 2 张（下面那条对照）
+    // ②的 L2 +1 在①记账之后才在场；①这 8 张走 L1，先于②——所以即便账已记上也还是 8
     const r = activate(seated());
     expect(drewCounts(r)).toEqual([8]);
     expect(r.state.board!.drawDiscard!.picks).toBe(8);
   });
 
-  it("对照组：同一个牌桌上，②对**普通**摸牌照样 +1（证明上面测的是 L1，不是②没生效）", () => {
-    const r = applyAction(seated(), { type: "drawCard", seat: 0 }, ctx());
+  it("对照组：①发动过之后，②对**普通**摸牌 +1（证明上面测的是 L1，不是②没生效）", () => {
+    const r = applyAction(used(), { type: "drawCard", seat: 0 }, ctx());
     expect(drewCounts(r)).toEqual([2]); // U1 的 1 张 + ②的 L2 +1
   });
 
@@ -125,8 +131,8 @@ describe("八门②a：回合结束获五彩（03 §4）", () => {
   const playAndPass = (s: GameState) =>
     applyAction(s, { type: "playCards", seat: 0, cardIds: [s.board!.hands[0][0].id] }, ctx());
 
-  it("自己的回合一结束就获得五彩，并发公开事件", () => {
-    const s = seated();
+  it("①发动过：自己的回合一结束就获得五彩，并发公开事件", () => {
+    const s = used();
     expect(s.board!.statuses[0]).toEqual([]);
     const r = playAndPass(s);
     expect(r.state.board!.currentSeat).toBe(1);
@@ -136,29 +142,29 @@ describe("八门②a：回合结束获五彩（03 §4）", () => {
   });
 
   it("幂等：已经有了就不再发事件（§4 不叠层）", () => {
-    const r = playAndPass(seated({ statuses: [["五彩"], [], []] }));
+    const r = playAndPass(used({ statuses: [["五彩"], [], []] }));
     expect(r.state.board!.statuses[0]).toEqual(["五彩"]);
     expect(r.events.some((e) => e.type === "statusGranted")).toBe(false);
   });
 
   it("负面三者互斥：已有恋战 → 拿不到五彩，也不发事件（§4 兜底，八门自己不判）", () => {
-    const r = playAndPass(seated({ statuses: [["恋战"], [], []] }));
+    const r = playAndPass(used({ statuses: [["恋战"], [], []] }));
     expect(r.state.board!.statuses[0]).toEqual(["恋战"]);
     expect(r.events.some((e) => e.type === "statusGranted")).toBe(false);
   });
 
   it("未亮出 → 不给（V3）", () => {
-    const r = playAndPass(seated({ revealed: [false, false, false] }));
+    const r = playAndPass(used({ revealed: [false, false, false] }));
     expect(r.state.board!.statuses[0]).toEqual([]);
   });
 
   it("被封印 → 不给（P9 封印含被动）", () => {
-    const r = playAndPass(seated({ statuses: [["封印"], [], []] }));
+    const r = playAndPass(used({ statuses: [["封印"], [], []] }));
     expect(r.state.board!.statuses[0]).toEqual(["封印"]);
   });
 
   it("只结算**离场的那个人**：别人回合结束不会给八门持有者挂状态", () => {
-    const s = seated({ currentSeat: 1 });
+    const s = used({ currentSeat: 1 });
     const r = applyAction(s, { type: "drawCard", seat: 1 }, ctx());
     expect(r.state.board!.currentSeat).not.toBe(1);
     expect(r.state.board!.statuses[0]).toEqual([]);
@@ -167,7 +173,7 @@ describe("八门②a：回合结束获五彩（03 §4）", () => {
 
 describe("八门②b：所有摸牌 +1（02 §7 的 L2）", () => {
   it("U1 的规则摸牌：1 → 2 张", () => {
-    expect(drewCounts(applyAction(seated(), { type: "drawCard", seat: 0 }, ctx()))).toEqual([2]);
+    expect(drewCounts(applyAction(used(), { type: "drawCard", seat: 0 }, ctx()))).toEqual([2]);
   });
 
   it("惩罚摸牌：4 → 5 张（applies_to 缺席 = 一切摸牌）", () => {
@@ -176,7 +182,7 @@ describe("八门②b：所有摸牌 +1（02 §7 的 L2）", () => {
       segments: [{ seat: 1, face: "+2", draw: 2, color: "Y" }, { seat: 1, face: "+2", draw: 2, color: "Y" }],
       total: 4,
     };
-    const s = seated({ currentSeat: 1, punish: chain });
+    const s = used({ currentSeat: 1, punish: chain });
     const opened: GameState = {
       ...s,
       phase: "play",
@@ -187,12 +193,159 @@ describe("八门②b：所有摸牌 +1（02 §7 的 L2）", () => {
   });
 
   it("只加自己的（targeting: self）：别人摸牌照旧", () => {
-    const s = seated({ currentSeat: 1 });
+    const s = used({ currentSeat: 1 });
     expect(drewCounts(applyAction(s, { type: "drawCard", seat: 1 }, ctx()))).toEqual([1]);
   });
 
   it("未亮出 → 不加（V3）", () => {
-    const s = seated({ revealed: [false, false, false] });
+    const s = used({ revealed: [false, false, false] });
     expect(drewCounts(applyAction(s, { type: "drawCard", seat: 0 }, ctx()))).toEqual([1]);
+  });
+});
+
+describe("八门②是发动①的后果：只亮出不给（#15-3，2026-09-13 修订裁定）", () => {
+  const LATE = (ms: number) => ctx(lcg(1), new Date(Date.parse(NOW) + ms).toISOString());
+  const statusesOf = (s: GameState) => s.board!.statuses[0];
+  const granted = (r: { events: { type: string }[] }) => r.events.filter((e) => e.type === "statusGranted").length;
+
+  it("亮着没发动：出牌交回合 → 没有五彩、不发 statusGranted", () => {
+    const s = seated();
+    const r = applyAction(s, { type: "playCards", seat: 0, cardIds: [s.board!.hands[0][0].id] }, ctx());
+    expect(r.state.board!.currentSeat).toBe(1);
+    expect(statusesOf(r.state)).toEqual([]);
+    expect(granted(r)).toBe(0);
+  });
+
+  it("亮着没发动：普通摸牌仍是 1 张，惩罚摸牌仍是总和", () => {
+    expect(drewCounts(applyAction(seated(), { type: "drawCard", seat: 0 }, ctx()))).toEqual([1]);
+    const chain: PunishChain = { initiator: 1, segments: [{ seat: 1, face: "+2", draw: 2, color: "Y" }], total: 2 };
+    const s = seated({ currentSeat: 1, punish: chain });
+    const opened: GameState = {
+      ...s,
+      phase: "play",
+      pendingWindow: { type: "punishStack", actors: [0], deadline: "2026-07-28T12:00:30.000Z", defaultChoice: "accept", resume: "play" },
+    };
+    const r = applyAction(opened, { type: "respond", seat: 0, windowId: `w${opened.version}:punishStack`, choice: "accept" }, ctx());
+    expect(drewCounts(r)).toEqual([2]);
+    // 吃罚也是交回合的一条路：同样没有五彩
+    expect(statusesOf(r.state)).toEqual([]);
+  });
+
+  it("亮着没发动：摸到打不出 → 回合自动交出（U1），也没有五彩", () => {
+    const s = seated({ drawPile: [card("G", "9"), ...filler(10)], playedPile: [card("B", "7")], activeColor: "B" });
+    const drew = applyAction(s, { type: "drawCard", seat: 0 }, ctx());
+    expect(drew.rejected).toBeUndefined();
+    expect(drew.state.board!.currentSeat).not.toBe(0);
+    expect(statusesOf(drew.state)).toEqual([]);
+    expect(granted(drew)).toBe(0);
+  });
+
+  it("真实流程：从未亮出 → revealSkill → 发动① → 弃 8 → 出牌交回合：五彩只给一次，之后摸牌 +1", () => {
+    let s = seated({ revealed: [false, false, false] });
+    const shown = applyAction(s, { type: "revealSkill", seat: 0 }, ctx());
+    expect(shown.rejected).toBeUndefined();
+    expect(statusesOf(shown.state)).toEqual([]);
+    // 亮出那一刻②还不在：普通摸牌仍是 1（对照「发动之后」）
+    expect(drewCounts(applyAction(shown.state, { type: "drawCard", seat: 0 }, ctx()))).toEqual([1]);
+
+    const opened = activate(shown.state);
+    expect(drewCounts(opened)).toEqual([8]); // ①自己那 8 张照 L1 不加
+    const hand = opened.state.board!.hands[0];
+    s = discard(opened.state, hand.slice(3, 11).map((c) => c.id)).state;
+    expect(statusesOf(s)).toEqual([]); // 五彩在回合**结束**时才给
+
+    const passed = applyAction(s, { type: "playCards", seat: 0, cardIds: [s.board!.hands[0][0].id] }, ctx());
+    expect(passed.rejected).toBeUndefined();
+    expect(statusesOf(passed.state)).toEqual(["五彩"]);
+    expect(granted(passed)).toBe(1);
+
+    // 回到座位 0 的下一个回合：摸牌 +1
+    const back: GameState = { ...passed.state, board: { ...passed.state.board!, currentSeat: 0, activatedThisTurn: [false, false, false] } };
+    expect(drewCounts(applyAction(back, { type: "drawCard", seat: 0 }, ctx()))).toEqual([2]);
+  });
+
+  it("发动那回合里、交回合之前再摸牌：+1 已经生效（暂按 06-Q73：发动即生效）", () => {
+    const opened = activate(seated({ playedPile: [card("B", "7")], activeColor: "B" }));
+    const hand = opened.state.board!.hands[0];
+    const done = discard(opened.state, hand.slice(3, 11).map((c) => c.id));
+    expect(drewCounts(applyAction(done.state, { type: "drawCard", seat: 0 }, ctx()))).toEqual([2]);
+  });
+
+  it("第 1 回合亮出不发动、之后的回合才发动：五彩给在**发动的那个**回合结束，第 1 回合结束不给", () => {
+    const first = applyAction(seated({ revealed: [false, false, false] }), { type: "revealSkill", seat: 0 }, ctx());
+    const pass1 = applyAction(first.state, { type: "playCards", seat: 0, cardIds: [first.state.board!.hands[0][0].id] }, ctx());
+    expect(statusesOf(pass1.state)).toEqual([]);
+
+    const turn3: GameState = {
+      ...pass1.state,
+      phase: "turnStart",
+      board: { ...pass1.state.board!, currentSeat: 0, activatedThisTurn: [false, false, false], hands: [HAND(), ...pass1.state.board!.hands.slice(1)] },
+    };
+    const opened = activate(turn3);
+    expect(opened.rejected).toBeUndefined();
+    const s = discard(opened.state, opened.state.board!.hands[0].slice(3, 11).map((c) => c.id)).state;
+    const pass3 = applyAction(s, { type: "playCards", seat: 0, cardIds: [s.board!.hands[0][0].id] }, ctx());
+    expect(statusesOf(pass3.state)).toEqual(["五彩"]);
+  });
+
+  it("过了回合开始阶段才亮出（①发不出来）→ 这一回合结束也没有五彩", () => {
+    // 先摸一张能打的牌进入出牌阶段，再亮出
+    const s = seated({ revealed: [false, false, false], drawPile: [card("R", "8"), ...filler(10)] });
+    const drew = applyAction(s, { type: "drawCard", seat: 0 }, ctx());
+    expect(drew.state.board!.drawnPlayable).not.toBeNull();
+    const shown = applyAction(drew.state, { type: "revealSkill", seat: 0 }, ctx());
+    expect(shown.rejected).toBeUndefined();
+    expect(legalActions(shown.state, 0).some((a) => a.type === "activateSkill")).toBe(false);
+    const passed = applyAction(shown.state, { type: "endTurn", seat: 0 }, ctx());
+    expect(passed.rejected).toBeUndefined();
+    expect(statusesOf(passed.state)).toEqual([]);
+  });
+
+  it("①发动过但已有恋战：拿不到五彩（03 §4 互斥），+1 照样生效", () => {
+    const s = used({ statuses: [["恋战"], [], []] });
+    expect(drewCounts(applyAction(s, { type: "drawCard", seat: 0 }, ctx()))).toEqual([2]);
+  });
+
+  it("①发动过但被封印：+1 也关（P9），解封后恢复（发动过的记录不清）", () => {
+    const sealed = used({ statuses: [["封印"], [], []] });
+    expect(drewCounts(applyAction(sealed, { type: "drawCard", seat: 0 }, ctx()))).toEqual([1]);
+    const lifted = used({ statuses: [[], [], []] });
+    expect(drewCounts(applyAction(lifted, { type: "drawCard", seat: 0 }, ctx()))).toEqual([2]);
+  });
+
+  it("①发动后弃牌窗口超时（claimTimeout）同样算发动过：交回合时给五彩", () => {
+    const opened = activate(seated());
+    const late = LATE(60_000);
+    const done = applyAction(opened.state, { type: "claimTimeout", seat: 1, windowId: `w${opened.state.version}:drawDiscard` }, late);
+    expect(done.state.board!.usedOnce?.[0]).toEqual({ "1": true });
+    const passed = applyAction(done.state, { type: "playCards", seat: 0, cardIds: [done.state.board!.hands[0][0].id] }, late);
+    expect(statusesOf(passed.state)).toEqual(["五彩"]);
+  });
+});
+
+describe("八门②发动过之后被封印：回合末不给五彩，解封后的下一个回合末补上（P9 封印含被动）", () => {
+  const passTurnOf = (s: GameState) => applyAction(s, { type: "playCards", seat: 0, cardIds: [s.board!.hands[0][0].id] }, ctx());
+
+  it("封印期间交回合 → 没有五彩；解封后再交一次回合 → 补上，发一次 statusGranted", () => {
+    const sealed = passTurnOf(used({ statuses: [["封印"], [], []], sealedBy: [1, null, null] }));
+    expect(sealed.state.board!.statuses[0]).toEqual(["封印"]);
+    expect(sealed.events.some((e) => e.type === "statusGranted")).toBe(false);
+
+    // 解封（血棘改封别人或链首打出 +2/+4，这里直接清状态），轮回到座位 0 再交一次回合
+    const back: GameState = {
+      ...sealed.state,
+      phase: "turnStart",
+      board: {
+        ...sealed.state.board!,
+        currentSeat: 0,
+        statuses: [[], [], []],
+        sealedBy: [null, null, null],
+        activatedThisTurn: [false, false, false],
+        hands: [HAND(), ...sealed.state.board!.hands.slice(1)],
+      },
+    };
+    const lifted = passTurnOf(back);
+    expect(lifted.state.board!.statuses[0]).toEqual(["五彩"]);
+    expect(lifted.events.filter((e) => e.type === "statusGranted")).toHaveLength(1);
   });
 });

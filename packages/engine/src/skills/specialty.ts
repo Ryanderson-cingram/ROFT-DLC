@@ -15,24 +15,13 @@
  * 06-Q68 的两条推论都在 `punishBase` 里：**逐段**过滤（段里已含强袭倍率）、
  * **链上贡献一张不减**（下家照吃满）——过滤只发生在**受罚侧读它的那一刻**。
  */
-import { suppressionOf } from "./primitives/suppression.ts";
+import { liveDef } from "./live.ts";
 import { SKILL_DATA } from "./draw-passives.ts";
 import type { SkillData } from "./draw-passives.ts";
-import type { SkillDef } from "./types.ts";
 import type { Board, Color, PunishChain } from "../types.ts";
 
-/** 已亮出、没被封印的定义（V3 / 01-P9）。三条钩子都从这里起步。 */
-function liveDef(b: Board, seat: number, data: SkillData): SkillDef | undefined {
-  const id = b.skills[seat];
-  if (!id || !b.revealed[seat]) return undefined;
-  const def = data.byId.get(id);
-  if (!def || def.structured !== true) return undefined;
-  if (def.sealable !== false && suppressionOf(b, seat).includes("sealed")) return undefined;
-  return def;
-}
-
 /**
- * `seat` 的专精色（没有则 undefined）。**按定义找，不认技能 id**：
+ * `seat` 的专精色（没有则 undefined；V3 亮出、P9 封印由 `liveDef` 判）。**按定义找，不认技能 id**：
  * 有一条 `kind: on_reveal` + `modifies: [color_rule]` 的效果 = 这张牌亮出时要定色，
  * 定下来的那个色存在 `Board.chosen[技能 id]` 里（与吟游的歌声共用那个槽）。
  */

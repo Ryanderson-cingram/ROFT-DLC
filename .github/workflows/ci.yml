@@ -37,3 +37,7 @@ jobs:
         with:
           deno-version: v2.x
       - run: deno check supabase/functions/*/index.ts
+      # Edge 共用模块的纯函数测试（「有 AI 的局整局不结算」等），不需要 docker。
+      # pgTAP（supabase/tests/*.sql）要本地 Supabase，CI 不跑，改了迁移手动跑：
+      #   supabase start && supabase test db
+      - run: deno test supabase/functions/_shared/

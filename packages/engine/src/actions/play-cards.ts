@@ -173,7 +173,7 @@ export function placeParallel(
       state, { ...board, parallelPending: { seat, cards } }, seat, actors, cards, ctx, events,
     );
 
-  return { state: commit(state, { ...board, ...passTurn(board, ctx.now, seat) }, "turnStart"), events };
+  return { state: commit(state, { ...board, ...passTurn(board, seat) }, "turnStart"), events };
 }
 
 /** `cardPlayed` 带的是这一组整个（并列已是原子的，不会再出现「只发前半截」）。 */
@@ -422,7 +422,7 @@ export function settleAfterFace(
   // 「停」跳过下家的回合开始窗口（U3 + 传统 UNO）
   const step = card.face === "skip" ? 2 : 1;
   return {
-    state: commit(state, { ...played, ...passTurn(played, ctx.now, seat, step) }, "turnStart"),
+    state: commit(state, { ...played, ...passTurn(played, seat, step) }, "turnStart"),
     events,
   };
 }

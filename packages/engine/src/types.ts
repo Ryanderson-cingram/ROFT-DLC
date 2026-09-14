@@ -62,7 +62,8 @@ export interface Board {
   unoThisTurn?: boolean[];
   /**
    * U7b：刚交出回合的那个座位在 `until` 之前抓不得（补喊宽限）。
-   * 由 `passTurn` 每次换手时重写，所以永远只有**一个**座位在宽限里。
+   * 由 `applyAction` 出口的 `settleUnoGrace` 在每次回合交接时重写（离场者 = 动作前的 currentSeat），
+   * 所以永远只有**一个**座位在宽限里。
    * 缺席 = 还没轮转过（开局第一个回合）。
    */
   unoGrace?: { seat: number; until: string };
@@ -91,6 +92,11 @@ export interface Board {
    * 缺席 = 谁都还没用过。S18c「重新获得技能则次数重置」到时候清这个座位的表即可。
    */
   usedOnce?: Record<string, true>[];
+  /**
+   * 回合序号，`passTurn` 每交接一次 +1（缺席 = 0）。只给 `legal.ts::turnPassed` 用：
+   * 回合交回同一个人时 currentSeat 看不出交接过。不投影进快照。
+   */
+  turn?: number;
   /**
    * 状态（03 §4）：五彩/恋战/心盲/领域/同命/封印…按座位存。
    * 03 §4 的「负面三者互斥、不叠层」由 statuses 原语统一实施，不在各技能里重复判断。
@@ -315,7 +321,25 @@ export interface GameState {
   pendingWindow?: PendingWindow;
   /** 挂起的掷骰。只在 `diceTakeover` 窗口挂着时存在，结算即清。 */
   pendingDice?: PendingDice;
+  /**
+   * 上一个动作批次里的**最后一次**掷骰（`diceRolled` 的公开面），没掷就缺席——下一个动作一落地就换掉或清掉。
+   * 由 `index.ts::recordDice` 在 applyAction 出口写，牌桌上的骰子读它：当场结算的掷骰（血棘①、司夜①、伤逝、
+   * 接管重掷）在 `pendingDice` 里一点痕迹都不留（issue #15-1）。里面没有暗信息。
+   */
+  lastDice?: RolledDice;
   board?: Board;
+}
+/** 一次掷骰的公开面（点数当众掷）。`target` = 按点数摸牌的人（血棘①的被封者），没有就缺席。 */
+export interface RolledDice {
+  seat: number;
+  reason: string;
+  values: number[];
+  target?: number;
+  /**
+   * 这一掷落地那一批的版本号（`recordDice` 盖的戳）。UI 拿它当重播动画的 key：
+   * 补喊/抓漏喊也涨版本，但骰子还是那一掷，不该再播一次。
+   */
+  rolledAt?: number;
 }
 export type Action =
   | { type: "startGame"; seat: number }
@@ -488,11 +512,18 @@ export interface ClientSnapshot {
   punish?: PunishChain;
   pendingWindow?: PendingWindow;
   /**
-   * 挂起的掷骰：骰子当众掷，点数全公开。`resume` **整个不进快照**——那是引擎的续跑指令。
-   * `target` 是从 `resume` 里单挑出来的那一个字段（血棘①放血的受害者，同样是公开的：
-   * 谁被封印本来就有公开事件），UI 要写「老白掷出 2 · 小满摸 2 张」少不了它。
+   * 牌桌上的骰子：接管窗口挂着时是挂起的那一掷，否则是上一个动作批次的最后一次掷骰（`GameState.lastDice`），
+   * 下一个动作之后就没了。骰子当众掷，点数全公开。`resume` **整个不进快照**——那是引擎的续跑指令。
+   * `target` 是按点数摸牌的那个人（血棘①放血的受害者，同样是公开的：谁被封印本来就有公开事件），
+   * UI 要写「老白掷出 2 · 小满摸 2 张」少不了它。起因技能看 `players[dice.seat].skillId`。
    */
-  dice?: { seat: number; reason: string; values: number[]; target?: number };
+  dice?: RolledDice;
+  /**
+   * **你**此刻吃下这条惩罚链要掷几颗骰（伤逝♥10：+2 一颗、+4 两颗，按点数摸）。缺席 = 照张数摸。
+   * 只在你是惩罚窗口的响应者时给；与结算问的是同一个函数（`punish.ts::eatDice`），所以
+   * 「吃下」按钮上写的与真掷的永远一致。无泄露：只投你自己的，且伤逝生效的前提是已经亮出。
+   */
+  eatDice?: number;
   /**
    * 影歌①的攒魂窗口。`types.ts::SoulHarvest` 自己写着「里面没有暗信息：宣言当众、
    * 队列与已摸张数都是公开的」——`queue` 与 `effectKey` 是引擎内部记账，UI 用不上，不投。

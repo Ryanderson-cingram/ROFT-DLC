@@ -92,3 +92,20 @@ describe("chosen 的分流：全场的上牌桌，个人的上座位卡", () => 
     expect(seatPicks(s, 1).map((p) => p.key)).toEqual(["x"]);
   });
 });
+
+// #15-3：八门的五彩与 +1 是**发动①的后果**（2026-09-13 修订裁定，04 ♠8）。
+// 选技能时默认只看得见 l0，所以后果必须写在 l0 里，而且要写明「发动之后」才有。
+describe("八门♠8 的文案跟着裁定走", () => {
+  const s = skillById("spade-8")!;
+
+  it("l0 就点名后果，并且挂在「发动之后」上", () => {
+    expect(s.l0).toContain("五彩");
+    expect(s.l0).toContain("+1");
+    expect(s.l0).toMatch(/发动之后/);
+  });
+
+  it("l1 写明只亮出不发动就没有代价（不能再读成「亮出即生效」）", () => {
+    expect(s.l1).toMatch(/只亮出、不发动，就没有/);
+    expect(s.l1).not.toMatch(/一亮出就|亮出后.*获得「五彩」/);
+  });
+});

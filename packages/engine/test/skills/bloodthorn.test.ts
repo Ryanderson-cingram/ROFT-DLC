@@ -194,7 +194,8 @@ describe("血棘① 掷骰放血（04 ♦2 补齐）", () => {
     const r = drained();
     expect(r.rejected).toBeUndefined();
     expect(r.events.map((e) => e.type)).toEqual(["skillActivated", "diceRolled", "cardsDrawn"]);
-    expect(r.events[1].public).toEqual({ seat: 0, reason: "bloodthorn-drain", values: [2] });
+    // 起因技能与「谁按点数摸」都随事件公开：行动记录写得出「血棘：掷骰 2」，牌桌写得出谁摸
+    expect(r.events[1].public).toEqual({ seat: 0, reason: "bloodthorn-drain", values: [2], skillId: "diamond-2", target: 1 });
     expect(hand(r.state, 1)).toHaveLength(2 + 2);
     // V7：占掉本回合那一条主动
     expect(r.state.board!.activatedThisTurn[0]).toBe(true);
@@ -246,7 +247,9 @@ describe("血棘① 掷骰放血（04 ♦2 补齐）", () => {
     // 接管者重掷出 0 → 被封者一张都不摸（原掷的 2 作废）
     expect(hand(taken.state, 1)).toHaveLength(2);
     expect(taken.events.map((e) => e.type)).toEqual(["diceRolled", "cardsDrawn"]);
-    expect(taken.events[0].public).toEqual({ seat: 2, reason: "bloodthorn-drain-takeover", values: [0] });
+    expect(taken.events[0].public).toEqual({
+      seat: 2, reason: "bloodthorn-drain-takeover", values: [0], skillId: "diamond-1", target: 1,
+    });
   });
 
   it("只认自己封的人：别人封的不算目标", () => {

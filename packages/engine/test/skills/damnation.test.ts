@@ -8,8 +8,8 @@
  * 3. 可以掷出 0 → 一张都不摸
  */
 import { describe, expect, it } from "vitest";
-import { applyAction } from "../../src/index.ts";
-import { card, ctx, roll, table } from "../helpers.ts";
+import { applyAction, projectView } from "../../src/index.ts";
+import { card, ctx, ctxAfter, roll, table } from "../helpers.ts";
 import type { Board, GameState } from "../../src/types.ts";
 
 const R7 = card("R", "7");
@@ -47,6 +47,10 @@ const eat = (s: GameState, ...dice: number[]) =>
     ctx(dice.length ? roll(...dice) : undefined),
   );
 
+/** 这一批里伤逝那条掷骰的公开面；没掷 = undefined。 */
+const rolledOf = (r: { events: { type: string; public: Record<string, unknown> }[] }) =>
+  r.events.find((e) => e.type === "diceRolled")?.public as { values: number[] } | undefined;
+
 const openWindow = (s: GameState): GameState => ({
   ...s,
   phase: "play",
@@ -75,6 +79,9 @@ describe("伤逝♥10：按链上牌面掷骰，不看贡献总和", () => {
     const r = eat(openWindow(seated([null, "heart-10", null])), 0, 0);
     expect(r.state.board!.hands[1]).toHaveLength(1);
     expect(r.state.board!.punish).toBeUndefined();
+    // 掷 0 也是一次掷骰：事件照发，记录里才解释得了「摸了 0 张」
+    expect(rolledOf(r)?.values).toEqual([0, 0, 0]);
+    expect(r.events.find((e) => e.type === "cardsDrawn")!.public).toMatchObject({ count: 0, replacedBy: "伤逝" });
   });
 
   it("没有伤逝的人照旧吃贡献总和 6 张（对照组，证明上面测的是伤逝不是别的）", () => {
@@ -100,12 +107,17 @@ describe("伤逝：L1 命中即得最终值，跳过后面所有改摸数（01-P
 
   it("未亮出 → 不生效（V3）：照旧吃 6 张", () => {
     const s = openWindow(seated([null, "heart-10", null], { revealed: [false, false, false] }));
-    expect(eat(s).state.board!.hands[1]).toHaveLength(1 + 6);
+    const r = eat(s);
+    expect(r.state.board!.hands[1]).toHaveLength(1 + 6);
+    // V2b 惩罚窗口里亮不出来，所以这一次一颗骰都不掷——不是「骰子没显示」
+    expect(rolledOf(r)).toBeUndefined();
   });
 
   it("被封印 → 不生效（P9 封印含被动）：照旧吃 6 张", () => {
     const s = openWindow(seated([null, "heart-10", null], { statuses: [[], ["封印"], []] }));
-    expect(eat(s).state.board!.hands[1]).toHaveLength(1 + 6);
+    const r = eat(s);
+    expect(r.state.board!.hands[1]).toHaveLength(1 + 6);
+    expect(rolledOf(r)).toBeUndefined();
   });
 });
 
@@ -125,7 +137,9 @@ describe("伤逝：骰数 = 每张 +2 一颗 + 每张 +4 两颗（2026-08-08）"
     [["+2", "+4", "+2"], 4],
   ] as const)("%s 的链 → 掷 %i 颗骰（每颗定为 1，故摸到的张数 = 骰数）", (faces, dice) => {
     const s = openWindow(seated([null, "heart-10", null], { punish: chainOf([...faces]) }));
-    expect(eat(s, 1).state.board!.hands[1]).toHaveLength(1 + dice);
+    const r = eat(s, 1);
+    expect(r.state.board!.hands[1]).toHaveLength(1 + dice);
+    expect(rolledOf(r)?.values).toHaveLength(dice);
   });
 
   it("一段的贡献被强袭掷成 4，牌面仍是 +2 → 掷 1 颗骰（P13 忽略贡献总和的最狠一例）", () => {
@@ -164,5 +178,81 @@ describe("伤逝：replacedBy 进事件（前端要说得出「为什么只摸�
 
   it("没命中 → 字段整个不出现（不是 undefined，快照/投影里不留空键）", () => {
     expect(drawn(eat(openWindow(seated([null, null, null]))))).toEqual({ seat: 1, count: 6 });
+  });
+});
+
+describe("伤逝的骰子当众掷：发 diceRolled，牌桌与记录看得见（issue #15-1）", () => {
+  const types = (r: { events: { type: string }[] }) => r.events.map((e) => e.type);
+
+  it("吃下 → [punishAccepted, diceRolled, cardsDrawn]；点数、起因技能都在公开面上，按点数摸完交回合", () => {
+    const r = eat(openWindow(seated([null, "heart-10", null])), 2, 1, 1);
+    expect(types(r)).toEqual(["punishAccepted", "diceRolled", "cardsDrawn"]);
+    // 掷骰者就是摸牌者，所以不带 target（牌桌上不写「小满掷出… · 小满按点数摸牌」）
+    expect(r.events[1].public).toEqual({ seat: 1, reason: "damnation", values: [2, 1, 1], skillId: "heart-10" });
+    expect(r.events[2].public).toEqual({ seat: 1, count: 4, replacedBy: "伤逝" });
+    expect(r.state.board!.currentSeat).toBe(2);
+    // 牌桌上的骰子：结算完了照样看得见（从前只投挂起的接管态，这一掷一点痕迹都不留）
+    expect(projectView(r.state, 0).dice).toMatchObject({ seat: 1, reason: "damnation", values: [2, 1, 1] });
+  });
+
+  it("超时代吃（claimTimeout）走同一条路，同样发 diceRolled", () => {
+    const s = openWindow(seated([null, "heart-10", null]));
+    const r = applyAction(s, { type: "claimTimeout", seat: 2, windowId: `w${s.version}:punishStack` }, ctxAfter(31_000, roll(0)));
+    expect(r.rejected).toBeUndefined();
+    expect(types(r)).toEqual(["punishAccepted", "diceRolled", "cardsDrawn"]);
+  });
+
+  it("06-Q74 暂按 B：同桌亮着强袭也**不开**接管窗口，当场按点数摸完", () => {
+    const r = eat(openWindow(seated([null, "heart-10", "diamond-1"])), 2, 1, 1);
+    expect(r.state.pendingWindow).toBeUndefined();
+    expect(r.state.pendingDice).toBeUndefined();
+    expect(rolledOf(r)?.values).toEqual([2, 1, 1]);
+    expect(r.state.board!.hands[1]).toHaveLength(1 + 4);
+  });
+
+  it("01-P14：血棘链首打伤逝受罚者 → 先封印、不掷骰、照贡献总和摸；同桌有强袭也不开窗口", () => {
+    const r = eat(openWindow(seated(["diamond-2", "heart-10", "diamond-1"])), 2);
+    expect(types(r)).toEqual(["punishAccepted", "sealed", "cardsDrawn"]);
+    expect(r.state.board!.hands[1]).toHaveLength(1 + 6);
+    expect(r.state.pendingWindow).toBeUndefined();
+  });
+
+  it("牌堆见底：先掷骰再洗牌（rng 消耗顺序），事件是 掷骰 → 洗回 → 摸牌", () => {
+    // 前 3 次 rng 给 2，之后全给 0：掷骰若排在洗牌之后，洗牌会先吃掉这 3 个 2，骰子就成了 0、0、0
+    let i = 0;
+    const rng = () => (i++ < 3 ? 2.5 : 0.5) / 3;
+    const s = openWindow(seated([null, "heart-10", null], { drawPile: [], discardPile: filler(10) }));
+    const r = applyAction(s, { type: "respond", seat: 1, windowId: `w${s.version}:punishStack`, choice: "accept" }, ctx(rng));
+    expect(types(r)).toEqual(["punishAccepted", "diceRolled", "deckReshuffled", "cardsDrawn"]);
+    expect(rolledOf(r)?.values).toEqual([2, 2, 2]);
+    expect(r.state.board!.hands[1]).toHaveLength(1 + 6);
+  });
+});
+
+describe("吃下之前就告诉受罚者：要掷几颗骰（快照的 eatDice，与结算同一个函数）", () => {
+  it("受罚者自己看得见 3 颗（+2 一颗、+4 两颗），吃下时真掷的也是 3 颗；别人的快照里没有", () => {
+    const s = openWindow(seated([null, "heart-10", null]));
+    expect(projectView(s, 1).eatDice).toBe(3);
+    expect(projectView(s, 0).eatDice).toBeUndefined();
+    expect(projectView(s, 2).eatDice).toBeUndefined();
+    expect(rolledOf(eat(s, 1))?.values).toHaveLength(3);
+  });
+
+  it("没有伤逝 / 没亮出 / P14 链首血棘先封掉 → 没有 eatDice（照张数吃）", () => {
+    expect(projectView(openWindow(seated([null, null, null])), 1).eatDice).toBeUndefined();
+    const hidden = openWindow(seated([null, "heart-10", null], { revealed: [false, false, false] }));
+    expect(projectView(hidden, 1).eatDice).toBeUndefined();
+    expect(projectView(openWindow(seated(["diamond-2", "heart-10", null])), 1).eatDice).toBeUndefined();
+  });
+
+  it("伤逝持有者不是这条链的受罚者 → 他的快照里也没有 eatDice（只投响应者本人）", () => {
+    // 座位 2 亮着伤逝，但窗口开给座位 1：eatDice 若只看持有者，座位 2 会看到一个不属于他的预览
+    const s = openWindow(seated([null, null, "heart-10"]));
+    expect(projectView(s, 2).eatDice).toBeUndefined();
+    expect(projectView(s, 1).eatDice).toBeUndefined();
+  });
+
+  it("没有惩罚窗口挂着就不给（选了叠之后不能再吃）", () => {
+    expect(projectView(seated([null, "heart-10", null]), 1).eatDice).toBeUndefined();
   });
 });

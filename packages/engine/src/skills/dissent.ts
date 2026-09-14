@@ -13,8 +13,8 @@
  *
  * 本文件不认技能 id，全部按定义的形状找（同 `damnation.ts`）。
  */
-import { sealedOff } from "../actions/dice.ts";
 import { SKILL_DATA } from "./draw-passives.ts";
+import { liveDef } from "./live.ts";
 import { paramsOfEffect } from "./params.ts";
 import { gainMarks, markCount, spendMarks } from "./primitives/marks.ts";
 import type { SkillData } from "./draw-passives.ts";
@@ -31,13 +31,6 @@ const ACCEPT_N = /^accept:(\d+)$/;
 export const acceptDiscardCount = (choice: string): number => Number(ACCEPT_N.exec(choice)?.[1] ?? 0);
 export const isAccept = (choice: string): boolean => choice === "accept" || ACCEPT_N.test(choice);
 
-/** 亮出（V3）且没被封印（P9）才谈得上生效；两条都过才把定义交出去。 */
-function liveDef(b: Board, seat: number, data: SkillData) {
-  const id = b.skills[seat];
-  const def = id && b.revealed[seat] ? data.byId.get(id) : undefined;
-  return !def || def.structured !== true || sealedOff(b, seat, def) ? undefined : def;
-}
-
 /**
  * ①此刻发得出来吗：按定义找 `kind: response` + 改 `turn_flow` 的那一条，
  * 再查 `once: once` 用掉没有。返回 undefined = 这个人这一刻没有这个选项。
@@ -47,12 +40,21 @@ function liveDef(b: Board, seat: number, data: SkillData) {
  */
 export function dissentEffect(b: Board, seat: number, data: SkillData = SKILL_DATA): SkillEffect | undefined {
   const def = liveDef(b, seat, data);
-  const e = def?.effects?.find(
-    (x) => x.kind === "response" && x.window === "on_punish_resolve" && !!x.modifies?.includes("turn_flow"),
-  );
+  const e = def?.effects?.find(isDissentBounce);
   // S15：一次性效果整局只发得出一次（S18c 的「重获则重置」到时候清 usedOnce 即可）
   return e && !(e.once === "once" && b.usedOnce?.[seat]?.[e.key]) ? e : undefined;
 }
+
+/** ①那条的形状：`kind: response` + `window: on_punish_resolve` + `modifies` 含 `turn_flow`。 */
+export const isDissentBounce = (x: SkillEffect) =>
+  x.kind === "response" && x.window === "on_punish_resolve" && !!x.modifies?.includes("turn_flow");
+
+/** ②前半那条的形状：`kind: on_play` + 按标记计数（`values.marks`）。 */
+export const isDissentGain = (x: SkillEffect) => x.kind === "on_play" && !!paramsOfEffect(x).counts.marks;
+
+/** ②后半（弃异）那条的形状：`layer: [L2]` 的 `draw_count` + 按标记计价（`values.marks`）。 */
+export const isDissentDiscard = (e: SkillEffect) =>
+  !!e.modifies?.includes("draw_count") && !!e.layer?.includes("L2") && !!paramsOfEffect(e).counts.marks;
 
 /** ②此刻手上有几枚异可弃：没有这条效果、或一枚都没有 → 0。 */
 export function dissentMarksAvailable(b: Board, seat: number, data: SkillData = SKILL_DATA): number {
@@ -73,7 +75,7 @@ export function gainDissentMark(
   data: SkillData = SKILL_DATA,
 ): { marks: Board["marks"]; events: EngineEvent[] } {
   const e = face === "rev"
-    ? liveDef(b, seat, data)?.effects?.find((x) => x.kind === "on_play" && !!paramsOfEffect(x).counts.marks)
+    ? liveDef(b, seat, data)?.effects?.find(isDissentGain)
     : undefined;
   if (!e) return { marks: b.marks, events: [] };
   const n = paramsOfEffect(e).counts.marks;
@@ -91,9 +93,7 @@ export function gainDissentMark(
 
 /** ②的弃异那一条：`layer: [L2]` + 按标记计价（`values.marks`）。 */
 function discardEffect(b: Board, seat: number, data: SkillData) {
-  return liveDef(b, seat, data)?.effects?.find(
-    (e) => !!e.modifies?.includes("draw_count") && !!e.layer?.includes("L2") && !!paramsOfEffect(e).counts.marks,
-  );
+  return liveDef(b, seat, data)?.effects?.find(isDissentDiscard);
 }
 
 /**

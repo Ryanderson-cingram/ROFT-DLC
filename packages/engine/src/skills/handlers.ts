@@ -69,7 +69,8 @@ const steadfast: SkillHandler = (state, b, seat, effect, ctx, data) => {
  *
  * 「不受其他技能影响」= 02 §7 的 **L1 替换**（与伤逝♥10 逐字同源的那句卡面文字）：
  * 那 8 张是定值，命中 L1 即跳过 L2/L3/L4，别人的活泼板/狂欢改不动它，
- * **连自己②的「所有摸牌 +1」也不加**。这句的确切范围仍未裁定，见 06-Q69。
+ * **连自己②的「所有摸牌 +1」也不加**。范围已裁定：摸 8、弃 8 两个数都是定值（06-Q69）。
+ * ②是发动这一条的后果（`after_used: 1`，#15-3），发动记账在 `activateSkill` 那条脊梁上，这里不管。
  *
  * 弃那 8 张不吃层级（03 §2），所以 `openDrawDiscard` 的 `req.base` 就是它，一个数据来源。
  */
@@ -97,7 +98,7 @@ const shadowSong: SkillHandler = (state, b, seat, effect, ctx, data) => {
   if (!paid) return reject(state, "cost_unpayable");
   // 跳过本回合 = 直接交给下家（01-S15：占主动条，但回合都跳了，实际无冲突）
   return {
-    state: commit(state, { ...paid, drawnPlayable: null, ...passTurn(paid, ctx.now, seat) }, "turnStart"),
+    state: commit(state, { ...paid, drawnPlayable: null, ...passTurn(paid, seat) }, "turnStart"),
     events: [{ type: "turnSkipped", public: { seat } }],
   };
 };

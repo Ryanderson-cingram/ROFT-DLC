@@ -59,6 +59,7 @@ const EFFECT_KEYS = new Set([
   'suppression_exempt',
   'priority',
   'option_of',
+  'after_used',
   'modifies',
   'procedure',
   'grants',
@@ -163,7 +164,9 @@ const MODIFIES = new Set([
   'punish_amount',
   'card_value',
   'color_rule',
+  // 两个出牌标签分工是死的（02 §6，2026-09-13）：单张此刻能不能打 / 一轮里一次打几张（不是神化的几轮）
   'play_legality',
+  'play_count',
   'turn_flow',
   'dice',
 ]);
@@ -204,6 +207,22 @@ function parseValue(v: string, at: string): Scalar | string[] | Record<string, n
     return out;
   }
   return t;
+}
+
+/**
+ * 02 §6 的 `after_used` 两条约束，违反就在生成时炸（静默失效比报错难查得多）：
+ * - 必须指向**同一技能里一条 `once: once`**——「发动过」读的是整局一次的那本账，别的 once 不记账，
+ *   指过去本条就永远不生效；
+ * - 不能标在 `kind: active` 上——发动的路径（`activateSkill` / `legalActions`）不经 `skills/live.ts::liveDef`，
+ *   标了也不认。它是给「在生效才起作用」的被动类子效果用的。
+ */
+export function checkAfterUsed(effects: Pick<SkillEffect, 'key' | 'kind' | 'once' | 'after_used'>[], at: string): void {
+  const onceKeys = new Set(effects.filter((e) => e.once === 'once').map((e) => e.key));
+  for (const e of effects) {
+    if (e.after_used === undefined || e.after_used === null) continue;
+    if (!onceKeys.has(e.after_used)) throw new Error(`${at}: after_used「${e.after_used}」不是本技能的一条 once: once`);
+    if (e.kind === 'active') throw new Error(`${at}: 主动「${e.key}」不能标 after_used（发动路径不经 liveDef）`);
+  }
 }
 
 export function parseFence(body: string, at: string): Record<string, unknown> {
@@ -407,6 +426,7 @@ function applyFences(md: string, skills: SkillDef[]) {
         if (!actives.has(parent as string)) throw new Error(`${at}: option_of「${parent}」不是本技能的一条主动`);
         if (e.kind === 'active') throw new Error(`${at}: 选项「${e.key}」不该自己也标成 active（额度记在父主动上）`);
       }
+      checkAfterUsed(skill.effects, at);
     }
     if ('structured' in doc) {
       if (doc.structured !== true) throw new Error(`${at}: structured 只在完整标注时写 true`);

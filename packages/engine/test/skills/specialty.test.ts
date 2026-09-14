@@ -8,9 +8,11 @@
  *    全免则**整个摸牌事件跳过**（不是「摸 0 张」，否则樱时雨会把它抬回 1）
  * 3. 当前色 = 你的色 → 可打**任意数字**
  * 4. 变色牌只能选你的色；免疫五彩（谁来赋都挡得住）
+ *
+ * 另钉一条**没有**的：专精不带并列♥4 的多打权利（#15-4）。
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions } from "../../src/index.ts";
+import { applyAction, legalActions, projectView } from "../../src/index.ts";
 import { canGrantStatus, grantStatus } from "../../src/skills/primitives/statuses.ts";
 import { punishBase, specialtyColor } from "../../src/skills/specialty.ts";
 import { card, ctx, table } from "../helpers.ts";
@@ -176,6 +178,8 @@ describe("④ 变色牌只能选你的色 + 免疫五彩", () => {
     const s = withColor("G", {
       skills: ["heart-9", "spade-8", null],
       revealed: [true, true, false],
+      // 八门②是发动①的后果（#15-3）：座位 1 的①已经发动过
+      usedOnce: [{}, { "1": true }, {}],
       currentSeat: 1,
       hands: [[card("R", "3")], [card("R", "4"), card("Y", "9")], [card("Y", "2")]],
     });
@@ -183,5 +187,50 @@ describe("④ 变色牌只能选你的色 + 免疫五彩", () => {
     const r = applyAction(s, { type: "playCards", seat: 1, cardIds: [s.board!.hands[1][0].id] }, ctx());
     expect(r.state.board!.statuses[1]).toEqual(["五彩"]);
     expect(r.state.board!.statuses[0]).toEqual([]);
+  });
+});
+
+// #15-4「专精会同时获得并列」：专精②的标注曾与并列逐字段同形（都是 `play_legality`），
+// 引擎按形状把多打权利也发给了专精。专精②是**单张**合法性，一次打几张不归它管。
+describe("专精没有并列♥4 的多打权利（#15-4）", () => {
+  const multi = (s: GameState, cards: Card[], chosenColor?: Color) =>
+    applyAction(s, { type: "playCards", seat: 0, cardIds: cards.map((c) => c.id), chosenColor }, ctx());
+
+  it("走真实动作：revealSkill 亮出专精之后 canPlayMultiple 仍是 false", () => {
+    const s = seated({ revealed: [false, false, false] }, [card("B", "2"), card("B", "2"), card("R", "3")]);
+    const r = applyAction(s, { type: "revealSkill", seat: 0 }, ctx());
+    // 亮出确实生效了（专精色已定），不是「没亮出所以 false」
+    expect(r.state.board!.chosen).toEqual({ "heart-9": { key: "B", seat: 0 } });
+    expect(projectView(r.state, 0).canPlayMultiple).toBe(false);
+  });
+
+  it("跟色 = 专精色、首张只靠专精②接得上的一对 → single_card_only，牌桌一点不动", () => {
+    const pair = [card("Y", "2"), card("Y", "2")];
+    // 牌顶绿 7、专精色绿：黄 2 既不同色也不同数，只有专精②放它过
+    const s = withColor("G", { playedPile: [card("G", "7")] }, [...pair, card("R", "3")]);
+    // 对照：单张照打（专精②本身没坏）
+    expect(multi(s, [pair[0]]).rejected).toBeUndefined();
+
+    const r = multi(s, pair);
+    expect(r.rejected?.reason).toBe("single_card_only");
+    expect(r.events).toEqual([]);
+    expect(r.state.version).toBe(s.version);
+    expect(r.state.board!.hands).toEqual(s.board!.hands);
+    expect(r.state.board!.drawPile).toEqual(s.board!.drawPile);
+    expect(r.state.board!.playedPile).toEqual(s.board!.playedPile);
+  });
+
+  // 权利闸门排在形状闸门之前：没有权利的人报不到 bad_shape
+  it.each([3, 5])("%i 张不成形状的提交 → single_card_only，不是 bad_shape", (n) => {
+    const cards = Array.from({ length: n }, () => card("G", "2"));
+    const s = withColor("G", { playedPile: [card("G", "7")] }, [...cards, card("R", "3")]);
+    expect(multi(s, cards).rejected?.reason).toBe("single_card_only");
+  });
+
+  it("4 张同数带非专精色的 chosenColor → single_card_only（绕不开「变色只能选你的色」）", () => {
+    const four = [card("B", "2"), card("R", "2"), card("G", "2"), card("Y", "2")];
+    // 牌顶蓝 7：首张蓝 2 按常规就接得上，唯一拦得住它的是多打权利
+    const s = withColor("G", { playedPile: [card("B", "7")] }, [...four, card("R", "3")]);
+    expect(multi(s, four, "R").rejected?.reason).toBe("single_card_only");
   });
 });

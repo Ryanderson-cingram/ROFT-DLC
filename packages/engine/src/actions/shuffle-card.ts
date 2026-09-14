@@ -205,7 +205,7 @@ export function settleShuffleCancel(
   const all = [...events, ...v.events, ...c.events];
 
   // 01-G5：取消者**不进入自己的回合**，从他的下家继续出牌
-  return { state: commit(state, { ...c.board, ...passTurn(c.board, ctx.now, action.seat) }, "turnStart"), events: all };
+  return { state: commit(state, { ...c.board, ...passTurn(c.board, action.seat) }, "turnStart"), events: all };
 }
 
 /**

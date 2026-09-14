@@ -75,6 +75,11 @@ export interface SkillEffect {
    * 吟游♣5 的四支歌声是第一批用户。
    */
   option_of?: string;
+  /**
+   * 本条要等**同技能里那条 `once: once`**（写它的 `key`）发动过才生效（02 §6）：读 `Board.usedOnce`。
+   * 八门♠8 的五彩与摸牌 +1 是第一批用户（2026-09-13，#15-3：只亮出不发动不给）。
+   */
+  after_used?: string;
   /** 改摸数 / 改惩罚 / 改颜色规则等标签，取值表见 02-methodology §6 */
   modifies?: string[];
   /** 仅当 `modifies` 含 `draw_procedure`：这条 L6 后置程序叫什么（忍戒 `draw_then_discard`） */

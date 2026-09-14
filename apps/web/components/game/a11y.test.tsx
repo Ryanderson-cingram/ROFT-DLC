@@ -65,7 +65,7 @@ describe("§7.1–7.2 浮层：原生 <dialog> + 零硬编码 id", () => {
   it("四处浮层里没有任何手写遮罩（`.overlay` 全仓零命中的运行时对照）", () => {
     const { container } = render(
       <>
-        <SkillModal skillId="diamond-3" revealed activatedThisTurn={false} marks={{}} onClose={noop} />
+        <SkillModal skillId="diamond-3" seat={0} revealed activatedThisTurn={false} marks={{}} onClose={noop} />
         <Sheet title="当众指定一张牌" />
       </>,
     );

@@ -1,7 +1,7 @@
 import type { Action, ClientSnapshot, PendingWindow } from "@roft/engine";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_NAMES, HAND, PLAYERS, makeSnapshot } from "@/test-support/snapshot";
-import { buttonLabel, handHint, sayFor } from "./hud-copy";
+import { buttonLabel, handHint, sayFor, sealNote } from "./hud-copy";
 
 /**
  * 零 DOM 表驱动：取代原来靠 `querySelector(".hudsay")` / `.actions button` 的间接断言。
@@ -144,10 +144,62 @@ describe("sayFor（牌桌中央那句人话）", () => {
     { name: "15 刚摸到能打的牌（U1）", snap: { drawnPlayable: R3 }, want: "刚摸到的这张能打：打它，或者结束回合" },
     { name: "16 叠链里轮到你打", snap: { punish: PUNISH }, want: "接着叠：打一张能接的惩罚牌（累计 6 张）" },
     { name: "17 你的回合（默认）", snap: {}, want: "你的回合：挑一张能打的牌，或者摸牌" },
+    // issue #15 第 2 条：「可以不摸直接结束」只看 legalActions（同时给了摸牌与结束回合）。
+    // 不说出来，它跟「只能摸」逐字相同
+    {
+      name: "17b 可以不摸直接结束（神授♥5，01-S17）",
+      snap: { legalActions: [{ type: "drawCard", seat: 0 }, { type: "endTurn", seat: 0 }] },
+      want: "你的回合：可以摸牌，也可以不摸直接结束回合",
+    },
+    {
+      // 被封只接短尾巴，照着做的那句不丢（被封的回合多半手上有牌可打）
+      name: "17c 被封印、手上有能打的牌：原句 + 尾巴",
+      snap: { players: PLAYERS.map((p) => (p.seat === 0 ? { ...p, statuses: ["封印"], sealedBy: 3 } : p)) },
+      want: "你的回合：挑一张能打的牌，或者摸牌（技能封印中）",
+    },
+    {
+      // 摸到可打那句优先，封印尾巴也不接：结束回合在这里是 U1 本来就有的，跟神授无关
+      name: "17d 刚摸到能打的牌 + 被封印：原句逐字不变",
+      snap: {
+        drawnPlayable: R3,
+        players: PLAYERS.map((p) => (p.seat === 0 ? { ...p, statuses: ["封印"], sealedBy: 3 } : p)),
+        legalActions: [{ type: "playCards", seat: 0, cardIds: [R3.id] }, { type: "endTurn", seat: 0 }],
+      },
+      want: "刚摸到的这张能打：打它，或者结束回合",
+    },
+    {
+      name: "17e 别人的回合、你被封着：不刷屏",
+      snap: { currentSeat: 3, players: PLAYERS.map((p) => (p.seat === 0 ? { ...p, statuses: ["封印"], sealedBy: 3 } : p)) },
+      want: "老白的回合，等一等",
+    },
   ];
 
   it.each(CASES)("$name", ({ snap, want }) => {
     expect(sayFor(makeSnapshot(snap), nameOf)).toBe(want);
+  });
+});
+
+/**
+ * 封印的完整说明（01-P14 两条解封途径、03 §4）。技能弹窗对任意座位都开、日志全场看，
+ * 所以主语是**被封的那个座位**：只有 youSeat 对上才写「你」。
+ */
+describe("sealNote（封印说明）", () => {
+  it("自己被封：两条解封途径都在，自救那条写「你」", () => {
+    const note = sealNote(0, 3, nameOf, 0);
+    expect(note).toContain("被动一起关着");
+    expect(note).toContain("没亮出的也亮不出来");
+    expect(note).toContain("老白改封别人");
+    expect(note).toContain("你链首打出 +2/+4");
+  });
+
+  it("看别人被封：点名被封者，不出现「你」", () => {
+    const note = sealNote(2, 3, nameOf, 0);
+    expect(note).toContain("小满链首打出 +2/+4");
+    expect(note).not.toContain("你");
+  });
+
+  it("封他的是你自己：血棘那一方写「你」", () => {
+    expect(sealNote(2, 0, nameOf, 0)).toContain("你改封别人，或小满链首打出 +2/+4");
   });
 });
 
@@ -255,6 +307,13 @@ describe("buttonLabel（每种动作类型各一例）", () => {
   it("respond accept：吃几张从叠链读", () => {
     expect(label(respond("accept"))).toBe("吃下 6 张");
     expect(label(respond("accept"), makeSnapshot())).toBe("吃下 0 张");
+  });
+
+  // issue #15-1：伤逝受罚者吃下摸的是点数和，不是累计张数。掷几颗由引擎投（eatDice），这里不认技能
+  it("respond accept：快照说你吃下要掷骰 → 按钮与中央那句都写掷几颗，不写累计张数", () => {
+    const damned = makeSnapshot({ punish: PUNISH, eatDice: 3, pendingWindow: win("punishStack") });
+    expect(label(respond("accept"), damned)).toBe("吃下（掷 3 颗骰按点数摸）");
+    expect(sayFor(damned, nameOf)).toBe("被 +2/+4 了：接着叠，或者吃下（掷 3 颗骰按点数摸）");
   });
 
   it("respond show-exact / show-partial：写清楚亮的是什么、亮完摸不摸", () => {

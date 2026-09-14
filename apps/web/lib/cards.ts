@@ -1,28 +1,19 @@
-import type { Card, Color, Face } from "@roft/engine";
+import type { Card, Color } from "@roft/engine";
+import { cardLabel, colorLabel, faceLabel } from "@roft/engine";
+
+// 牌名（红/蓝/停/变色…）住在引擎的 `label.ts`：牌桌、行动记录、AI 玩家的提示词
+// 读同一份，不再各自抄。这里原样再导出，消费者的 import 路径不用动。
+export { cardLabel, colorLabel, faceLabel };
 
 // 设计稿的 .card 用 data-color / data-face 两个属性画牌面（tokens.css）。
 const COLOR_CLASS: Record<Color, string> = { R: "red", B: "blue", Y: "yellow", G: "green" };
-const FACE_LABEL: Partial<Record<Face, string>> = {
-  skip: "停",
-  rev: "转",
-  wild: "变色",
-  poison: "毒",
-  shuffle: "洗牌",
-};
 
 export const cardColorClass = (c: Card) => (c.color ? COLOR_CLASS[c.color] : "wild");
-export const faceLabel = (f: Face) => FACE_LABEL[f] ?? f;
 export const cardFaceLabel = (c: Card) => faceLabel(c.face);
 
-export const COLORS: { value: Color; label: string }[] = [
-  { value: "R", label: "红" },
-  { value: "B", label: "蓝" },
-  { value: "Y", label: "黄" },
-  { value: "G", label: "绿" },
-];
-
-export const colorLabel = (c: Color | null) => COLORS.find((x) => x.value === c)?.label ?? "无色";
-export const cardLabel = (c: Card) => `${colorLabel(c.color)} ${cardFaceLabel(c)}`;
+export const COLORS: { value: Color; label: string }[] = (["R", "B", "Y", "G"] as Color[]).map(
+  (value) => ({ value, label: colorLabel(value) }),
+);
 
 /** 牌面色 → CSS 变量。无色（开局还没定色）画一段发丝线的灰，别装作有颜色。 */
 const COLOR_VAR: Record<Color, string> = {

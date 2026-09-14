@@ -2,7 +2,7 @@
 // 规则：04 ♦1（2026-07-30 补齐的倍率算法）、01-R1（三面骰 0/1/2）、01-P6/P11、06-Q34、06-Q40。
 import { describe, expect, it } from "vitest";
 import { applyAction, legalActions, projectView } from "../../src/index.ts";
-import { rollDice, rollWithTakeover } from "../../src/actions/dice.ts";
+import { publicRoll, rollWithTakeover } from "../../src/actions/dice.ts";
 import { loadSkills } from "../../src/skills/registry.ts";
 import { card, ctx, lcg, roll, table } from "../helpers.ts";
 import type { Action, Board, Card, GameState } from "../../src/types.ts";
@@ -141,8 +141,8 @@ describe("强袭② 掷骰接管", () => {
     expect(r.rejected).toBeUndefined();
     const dice = r.events.filter((e) => e.type === "diceRolled");
     expect(rolled.events.find((e) => e.type === "diceRolled")!.public)
-      .toEqual({ seat: 0, reason: "assault-multiplier", values: [2] });
-    expect(dice[0].public).toEqual({ seat: 0, reason: "assault-multiplier-takeover", values: [1] });
+      .toEqual({ seat: 0, reason: "assault-multiplier", values: [2], skillId: "diamond-1" });
+    expect(dice[0].public).toEqual({ seat: 0, reason: "assault-multiplier-takeover", values: [1], skillId: "diamond-1" });
     // 采用的是重掷的 1，不是原来的 2
     expect(r.state.board!.punish!.total).toBe(2);
   });
@@ -205,7 +205,8 @@ describe("强袭② 掷骰接管", () => {
     const r = respond(pending, 0, "takeover", roll(1, 1));
     expect(r.rejected).toBeUndefined();
     // 重掷的是**同数量**（2 颗），事件里两颗都在
-    expect(r.events[0].public).toEqual({ seat: 0, reason: "nightlord-steal-takeover", values: [1, 1] });
+    // 起因技能记在接管者身上：重掷是强袭②做的，不是原掷骰者的技能
+    expect(r.events[0].public).toEqual({ seat: 0, reason: "nightlord-steal-takeover", values: [1, 1], skillId: "diamond-1" });
   });
 
   it("不是 actor 的人插不了手", () => {
@@ -268,8 +269,7 @@ describe("强袭的次数账与 legalActions", () => {
 
 describe("骰子本身与快照", () => {
   it("01-R1：掷出来的每一颗都是 0/1/2", () => {
-    const rng = lcg(7);
-    const values = rollDice(rng, 200);
+    const { values } = publicRoll(seated().board!, 0, "assault-multiplier", 200, ctx(lcg(7)));
     expect(values).toHaveLength(200);
     expect([...new Set(values)].sort()).toEqual([0, 1, 2]);
   });
@@ -277,7 +277,7 @@ describe("骰子本身与快照", () => {
   it("挂起的点数进快照（当众掷），续跑指令不进", () => {
     const rolled = assaulted(2).state;
     const view = projectView(rolled, 1);
-    expect(view.dice).toEqual({ seat: 0, reason: "assault-multiplier", values: [2] });
+    expect(view.dice).toMatchObject({ seat: 0, reason: "assault-multiplier", values: [2] });
     expect(JSON.stringify(view)).not.toContain("resume\":{");
   });
 

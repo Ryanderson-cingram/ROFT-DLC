@@ -26,7 +26,7 @@
 ## 2. 目标
 
 1. **原房间重开**：终局弹窗给两个出口——「回大厅」与「**再开一局**（房间号不变）」。
-   点后房间回到 `lobby`，座位与人保留、`ready` 清空，上一局的事件与状态**清掉**。
+   点后房间回到 `lobby`，座位与人保留、`ready` 清空（**AI 座位除外**，见 §3.1 第 3 步），上一局的事件与状态**清掉**。
 2. **自动回收**：没人再回来的房间不许无限堆积。
 3. 两件事共用同一条「怎么算一局结束/一个房间死了」的判定，不写两套。
 
@@ -56,6 +56,9 @@ action: { type: "restartGame", seat }
 1. `delete from room_events where room_id = $1`
 2. `delete from room_state_private where room_id = $1`
 3. `update room_seats set ready = false where room_id = $1`
+   —— **AI 例外**（2026-09-13，AI 玩家审计 K2）：`is_bot` 的座位保持 `ready = true`。
+   AI 不会自己点准备，清掉它这一桌就再也开不了；实现见 `0010_bots.sql` 重写的 `restart_room`
+   （同一步里还按 `room_seats` 压缩座位号、重建 `state.seats`，不再信 Edge 传来的 seats）
 4. `update rooms set status = 'lobby', version = version + 1 where id = $1`
 
 `config`（规则包 / 抽技能方式）**保留**——同一桌人多半想按同样的规则再来。
@@ -120,7 +123,7 @@ create or replace function public.purge_stale_rooms() returns int ...
 | # | 测试点 | 断言 |
 |---|---|---|
 | D1 | 重开清干净 | 跑一局→`restartGame`→`room_events` / `room_state_private` 该房间 0 行 |
-| D2 | 重开保留座位 | `room_seats` 行数不变、`user_id` 不变、`ready` 全 false |
+| D2 | 重开保留座位 | `room_seats` 行数不变、`user_id` 不变、真人 `ready` 全 false、AI 保持 true（`bots_test.sql`） |
 | D3 | 重开保留房间号与 config | `code` / `config` 逐字不变，`status='lobby'`，`version` +1 |
 | D4 | 不在座的人不能重开 | 用一个没坐进这一桌的 `user_id` 调用 → 拒，`version` 不动 |
 | D4b | 两人同时点 | 同一 `expectedVersion` 并发两条 → 一条成、一条 `stale_version`，`version` 只 +1 |
@@ -151,7 +154,7 @@ create or replace function public.purge_stale_rooms() returns int ...
 ### 4.4 手工验收（三端同时开）
 
 1. 三人打完一局 → 房主点「再开一局」→ 另外两人**不用刷新**就回到等候室
-2. 等候室里房间号与上一局一致，三人都在座、都显示未准备
+2. 等候室里房间号与上一局一致，三人都在座、都显示未准备（AI 座位显示已准备）
 3. 记录抽屉是空的（上一局的事件已清）
 4. 直接再开一局，牌局正常跑完 —— 确认没有上一局的残留状态
 

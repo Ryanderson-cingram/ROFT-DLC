@@ -1,7 +1,9 @@
-import type { Action, PendingWindow } from "@roft/engine";
+import type { Action, Card, GameState, PendingWindow } from "@roft/engine";
+import { projectView } from "@roft/engine";
 import { describe, expect, it } from "vitest";
 import { FIXTURE_NAMES, HAND, PLAYERS, makeSnapshot } from "@/test-support/snapshot";
 import { dockSlots, type SlotName } from "./dock-slots";
+import { sayFor } from "./hud-copy";
 
 /**
  * 穷举每种 `pendingWindow.type` × 典型 `legalActions` 组合，逐槽断言。
@@ -103,10 +105,11 @@ const CASES: { name: string; snap: Snap; want: Record<SlotName, Want> }[] = [
     },
   },
   {
+    // 理由只进技能弹窗；为什么、怎么解写在弹窗的状态行（`sealNote`），这里是短句，免得说两遍
     name: "被血棘封印：左槽灰着，理由是封印而不是「现在不能发动」",
     snap: { players: PLAYERS.map((p) => (p.seat === 0 ? { ...p, statuses: ["封印"] } : p)) },
     want: {
-      skill: { disabled: "被血棘封印：技能连被动一起关着" },
+      skill: { disabled: "技能封印中" },
       main: { disabled: "高亮 = 现在能打" },
       yield: { label: "摸牌" },
     },
@@ -271,13 +274,33 @@ const CASES: { name: string; snap: Snap; want: Record<SlotName, Want> }[] = [
   },
   {
     // 神授♥5（01-S17）：无牌可出时可以不摸直接结束 → 右槽同时有「摸牌」与「结束回合」，
-    // 两条就收进同一个按钮的菜单里（槽位不长高、不换位）
-    name: "神授：无牌可出时右槽给两条（摸 / 直接结束）",
+    // 两条就收进同一个按钮的菜单里（槽位不长高、不换位）。组标签**不许**回落成「摸牌」：
+    // 那样跟「只能摸」的单按钮逐字相同，点下去之前看不出能直接结束（issue #15 第 2 条）
+    name: "神授：无牌可出时右槽给两条（摸 / 直接结束），按钮上两样都写出来",
     snap: { legalActions: [{ type: "drawCard", seat: 0 }, { type: "endTurn", seat: 0 }] },
     want: {
       skill: { disabled: "现在不能发动技能" },
       main: { disabled: "这一轮没有能打的牌" },
-      yield: { label: "摸牌", items: ["摸牌", "结束回合"] },
+      yield: { label: "摸牌 / 结束回合", items: ["摸牌", "结束回合"] },
+    },
+  },
+  {
+    // 合纵/连横（06-Q70 #8）：任一方被封，两人都失去换牌。没被封的这一方身上没有「封印」，
+    // 理由从快照的 `alliance` + 盟友的 statuses 推，不然只剩一句泛泛的「现在不能发动技能」
+    name: "合纵/连横：盟友被封，没被封的这一方左槽说出为什么",
+    snap: {
+      players: PLAYERS.map((p) =>
+        p.seat === 0 ? { ...p, skillId: "spade-5" }
+        : p.seat === 2 ? { ...p, skillId: "spade-6", revealed: true, statuses: ["封印"], sealedBy: 3 }
+        : p,
+      ),
+      alliance: { allied: true, seats: [0, 2] },
+      legalActions: [{ type: "drawCard", seat: 0 }],
+    },
+    want: {
+      skill: { disabled: "盟友被封，结盟暂时失效" },
+      main: { disabled: "这一轮没有能打的牌" },
+      yield: { label: "摸牌" },
     },
   },
   {
@@ -445,5 +468,64 @@ describe("dockSlots（三固定槽位）", () => {
       "花 1 盗与小满换 1 张",
       "花 1 盗与老白换 1 张",
     ]);
+  });
+});
+
+/**
+ * issue #15 第 2 条「神授某一段时间无效了」：界面上的真缺陷是三种局面**逐字相同**——
+ * 修之前右槽都写「摸牌」、那句人话都是「挑一张能打的牌，或者摸牌」，玩家点下去之前分不清
+ * 「这回合能不能直接结束」。走真实的引擎投影（`projectView` 给 legalActions），不手写动作。
+ */
+describe("神授三种局面：坞上看得出区别（issue #15-2）", () => {
+  const c = (id: string, color: Card["color"], face: Card["face"]): Card => ({ id, color, face });
+  const STUCK = [c("B3", "B", "3"), c("Y9", "Y", "9"), c("G4", "G", "4")];
+  /** 4 人局，座位 0 亮着神授、轮到他，牌顶红 7；座位 1 亮着血棘。 */
+  const giftTurn = (hand: Card[], sealed: boolean): GameState => ({
+    version: 10,
+    phase: "turnStart",
+    seats: [0, 1, 2, 3].map((i) => ({ userId: `u${i}` })),
+    config: { rulePack: "base", skillDraft: "draft3" },
+    board: {
+      rulePack: "base",
+      drawPile: Array.from({ length: 20 }, (_, i) => c(`G9#${i}`, "G", "9")),
+      playedPile: [c("R7", "R", "7")],
+      discardPile: [],
+      hands: [hand, [c("B1", "B", "1")], [c("B2", "B", "2")], [c("B5", "B", "5")]],
+      activeColor: "R",
+      currentSeat: 0,
+      direction: 1,
+      saidUno: [false, false, false, false],
+      skills: ["heart-5", "diamond-2", null, null],
+      revealed: [true, true, false, false],
+      activatedThisTurn: [false, false, false, false],
+      marks: [{}, {}, {}, {}],
+      statuses: [sealed ? ["封印"] : [], [], [], []],
+      sealedBy: [sealed ? 1 : null, null, null, null],
+      drawnPlayable: null,
+    },
+  });
+  const visible = (st: GameState) => {
+    const snap = projectView(st, 0);
+    return { label: dockSlots(snap, nameOf).yield.label, say: sayFor(snap, nameOf) };
+  };
+
+  const open = visible(giftTurn(STUCK, false));
+  const sealed = visible(giftTurn(STUCK, true));
+  const colorless = visible(giftTurn([...STUCK, c("W", null, "wild")], false));
+
+  it("生效且无牌可出：按钮与那句话都说得出「可以直接结束」", () => {
+    expect(open.label).toBe("摸牌 / 结束回合");
+    expect(open.say).toContain("不摸直接结束回合");
+  });
+
+  it("三种局面两两可区分（按钮字面 + 那句话合起来看）", () => {
+    const keys = [open, sealed, colorless].map((v) => `${v.label}｜${v.say}`);
+    expect(new Set(keys).size).toBe(3);
+  });
+
+  it("被封且手上有能打的牌：那句照着做的话还在，只多一截封印的尾巴", () => {
+    const withPlay = visible(giftTurn([...STUCK, c("R3", "R", "3")], true));
+    expect(withPlay.say).toContain("挑一张能打的牌");
+    expect(withPlay.say).toContain("封印");
   });
 });

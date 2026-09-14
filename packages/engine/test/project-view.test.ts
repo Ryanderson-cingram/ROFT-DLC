@@ -124,7 +124,8 @@ describe("legalActions", () => {
   it("U1: after drawing a playable card the options are that card or ending the turn", () => {
     const drawn = card("R", "5");
     const after = applyAction(
-      table([[card("B", "3")], [card("Y", "1")], [card("Y", "2")]], { playedPile: [R7], drawPile: [drawn] }),
+      // 摸牌堆多留两张：抓漏喊要罚得到牌才会出现在清单里（06-Q89 暂按，`catchLands`）
+      table([[card("B", "3")], [card("Y", "1")], [card("Y", "2")]], { playedPile: [R7], drawPile: [drawn, card("G", "9"), card("G", "9")] }),
       { type: "drawCard", seat: 0 },
       ctx(),
     ).state;

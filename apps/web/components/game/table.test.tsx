@@ -1,7 +1,9 @@
+import { render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { PLAYERS, makeSnapshot } from "@/test-support/snapshot";
 import { renderGame } from "@/test-support/render-game";
+import { TurnDial } from "./turn-dial";
 
 /**
  * 牌桌壳（轮转轨 / 牌河 / 惩罚叠链）。仍然只断言「快照里的东西画出来了没有」——
@@ -154,6 +156,19 @@ describe("牌河三堆", () => {
     expect(asides[0].textContent).toContain("小满");
     expect(asides[1].textContent).toContain("老白指定 · 红 5");
   });
+
+  // issue #15-1：骰子是「最近一批的最后一掷」，连着两批掷出一模一样的点数也得重新滚一次，
+  // 否则看起来像是第二掷没发生
+  it("下一批又掷出同样的点数：骰子重新挂载（roll 动画重播）", () => {
+    const dice = { seat: 3, reason: "bloodthorn-drain", values: [2], target: 2 };
+    const { container, update } = renderGame(makeSnapshot({ version: 40, dice }));
+    const first = container.querySelector(".dice");
+    expect(first).not.toBeNull();
+    update(makeSnapshot({ version: 41, dice: { ...dice } }));
+    const second = container.querySelector(".dice");
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
+  });
 });
 
 describe("惩罚叠链", () => {
@@ -176,5 +191,44 @@ describe("惩罚叠链", () => {
       "var(--card-red)",
     ]);
     expect(container.querySelector(".chain .total")?.textContent).toBe("累计 6 张");
+  });
+
+  it("你吃下要掷骰（快照的 eatDice，伤逝）：累计照写，后面紧跟你掷几颗", () => {
+    const { container } = renderGame(
+      makeSnapshot({
+        punish: { initiator: 1, segments: [{ seat: 1, face: "+4", draw: 4, color: "R" }], total: 4 },
+        eatDice: 2,
+      }),
+    );
+    expect(container.querySelector(".chain .total")?.textContent).toBe("累计 4 张 · 你吃下掷 2 颗骰");
+  });
+});
+
+// 审计 N8：AI 秒喊、秒出，牌桌上不标出来会被当成真人掉线或开挂。
+describe("轮转轨上的 AI 角标", () => {
+  const nameOf = (seat: number) => `座位 ${seat + 1}`;
+
+  it("只有 isBot 命中的座位画 AI 角标，读屏听得到「由 AI 操作」", () => {
+    const { container } = render(<TurnDial snapshot={makeSnapshot()} nameOf={nameOf} isBot={(seat) => seat === 2} />);
+    const seats = [...container.querySelectorAll(".dial__track .seat")];
+    expect(seats.map((s) => !!s.querySelector(".seat__ai"))).toEqual([false, false, true, false]);
+    expect(seats[2].querySelector(".seat__ai")?.textContent).toBe("由 AI 操作");
+  });
+
+  it("不传 isBot（旧调用方、测试夹具）→ 谁都没有角标", () => {
+    const { container } = render(<TurnDial snapshot={makeSnapshot()} nameOf={nameOf} />);
+    expect(container.querySelectorAll(".seat__ai")).toHaveLength(0);
+  });
+
+  it("AI 已喊 UNO：两枚徽同时在，而且不是同一种（AI 描边、UNO 实心带 tone）", () => {
+    const players = PLAYERS.map((p) => (p.seat === 1 ? { ...p, saidUno: true, handCount: 1 } : p));
+    const { container } = render(<TurnDial snapshot={makeSnapshot({ players })} nameOf={nameOf} isBot={(seat) => seat === 1} />);
+    const seat = container.querySelectorAll(".dial__track .seat")[1];
+    const ai = seat.querySelector(".seat__ai")!;
+    const uno = seat.querySelector(".seat__uno")!;
+    expect(ai).not.toBeNull();
+    expect(uno).not.toBeNull();
+    expect(ai.classList.contains("badge")).toBe(false);
+    expect(uno.getAttribute("data-tone")).toBe("ok");
   });
 });

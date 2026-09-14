@@ -135,7 +135,7 @@ describe("强袭♦1", () => {
 });
 
 describe("血棘♦2", () => {
-  it("被封印：坞左槽的技能徽画成朱砂、原地写理由 + 手牌全灰", () => {
+  it("被封印：座位卡的技能徽画成朱砂、坞左槽灰着 + 手牌全灰", () => {
     const { container } = renderGame(
       makeSnapshot({
         players: withSkill("diamond-2", { statuses: ["封印"] }),
@@ -143,8 +143,10 @@ describe("血棘♦2", () => {
       }),
     );
     const slot = skillSlot(container);
-    // 封印画在座位卡的技能徽上（朱砂），理由写在灰着的坞左槽里
+    // 封印画在座位卡的技能徽上（朱砂）。坞里不写说明文字（`.dock__note` 2026-08-02 撤了）：
+    // 为什么、怎么解进技能弹窗的状态行与 sealed 日志（`sealNote`），那句人话只接一截尾巴
     expect(container.querySelector(".seat--you .skillbadge")?.className).toContain("skillbadge--sealed");
+    expect(container.querySelector(".dock__say")?.textContent).toContain("封印");
     // 01-P9：连被动一起关着——左槽整个灰掉（理由字符串在 lib/dock-slots.test.ts）
     expect((slot.querySelector("button") as HTMLButtonElement).disabled).toBe(true);
     // 置灰只是显示：能不能用照旧只看 legalActions

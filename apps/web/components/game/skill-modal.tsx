@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState } from "react";
+import { sealNote } from "@/lib/hud-copy";
 import { CREED, CREED_FOOTNOTE, skillById } from "@/lib/skills";
 import { Emphasis } from "../emphasis";
 import { Modal } from "./modal";
@@ -26,6 +27,10 @@ type Props = {
   marksSpent?: Record<string, number>;
   /** 顶层 `marksCap`：**缺席 = 无上限**，不显示上限那一段，更不能显示成 0。 */
   marksCap?: Record<string, number>;
+  /** 这枚技能是哪个座位的。弹窗对任意座位都开，封印说明要以他为主语。 */
+  seat: number;
+  /** 快照的 `youSeat`：给了才把自己写成「你」，不给一律点名。 */
+  youSeat?: number;
   /** 快照的 `players[].sealedBy`：被谁的血棘封的（null = 没被封）。 */
   sealedBy?: number | null;
   nameOf?: (seat: number) => string;
@@ -67,6 +72,8 @@ export function SkillModal({
   marks,
   marksSpent,
   marksCap,
+  seat,
+  youSeat,
   sealedBy,
   nameOf = (seat) => `座位 ${seat + 1}`,
   reason,
@@ -83,7 +90,7 @@ export function SkillModal({
   const markNames = Object.keys({ ...marks, ...marksSpent });
   const status =
     sealedBy != null
-      ? `被${nameOf(sealedBy)}的血棘封印了 · 解封条件：${nameOf(sealedBy)}改封别人`
+      ? sealNote(seat, sealedBy, nameOf, youSeat)
       : revealed
         ? "正常 · 未被封印"
         : "未亮出 · 亮出来才会生效";

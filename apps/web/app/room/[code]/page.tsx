@@ -24,6 +24,7 @@ export default function RoomPage() {
   const [room, setRoom] = useState<Room | null>(null);
   const [seats, setSeats] = useState<SeatRow[]>([]);
   const [names, setNames] = useState<Record<string, string>>({});
+  const [bots, setBots] = useState<Set<string>>(new Set());
   const [online, setOnline] = useState<string[]>([]);
   const [copied, setCopied] = useState(false);
   const [copyHint, setCopyHint] = useState<string | null>(null);
@@ -41,9 +42,10 @@ export default function RoomPage() {
       setSeats(rows);
       const { data: people } = await supabase
         .from("profiles")
-        .select("id, username")
+        .select("id, username, is_bot")
         .in("id", rows.map((r) => r.user_id));
       setNames(Object.fromEntries((people ?? []).map((p) => [p.id, p.username])));
+      setBots(new Set((people ?? []).filter((p) => p.is_bot).map((p) => p.id)));
     },
     [supabase],
   );
@@ -130,6 +132,26 @@ export default function RoomPage() {
     else router.push(`/game/${code}`);
   }
 
+  /**
+   * 请一个 AI 入座。座位表的刷新走上面那条 postgres_changes 订阅，这里不用手动拉。
+   * 补上 AI 之后一个人也能开局——`startGame` 要 3–4 人。
+   */
+  async function addBot() {
+    setError(null);
+    const res = await callEdge("add-bot", { roomId: room!.id });
+    if (!res.ok) setError(humanReason(res.reason));
+  }
+
+  /**
+   * 房主请一个 AI 离座（走 leave-room 带 `userId`）。只在大厅、只有房主、只能请 AI——
+   * 服务端 `leave_seat` 判，这里只决定按钮画不画。座位表同样靠订阅刷新。
+   */
+  async function removeBot(userId: string) {
+    setError(null);
+    const res = await callEdge("leave-room", { roomId: room!.id, userId });
+    if (!res.ok) setError(humanReason(res.reason));
+  }
+
   /** 退出房间：座位交还服务端（防幽灵座位），成功才回大厅。本来就不在座也算退成功（幂等）。 */
   async function leaveRoom() {
     setError(null);
@@ -213,10 +235,15 @@ export default function RoomPage() {
                   <div className="seatcard seatcard--empty" key={i}>
                     <span className="no">座位 {i + 1}</span>
                     <span>空位</span>
-                    {i === seats.length && <small className="hint">再来一人就能凑满四人桌</small>}
+                    {room.status === "lobby" && (
+                      <button className="btn btn--ghost" onClick={addBot}>
+                        请一个 AI 入座
+                      </button>
+                    )}
                   </div>
                 );
-              const isOnline = online.includes(seat.user_id);
+              // AI 不连 presence，别把它画成「离线」
+              const isOnline = bots.has(seat.user_id) || online.includes(seat.user_id);
               const ready = seat.ready || seat.user_id === room.created_by;
               return (
                 <div className={`seatcard${seat.user_id === me ? " seatcard--self" : ""}`} key={i}>
@@ -226,12 +253,18 @@ export default function RoomPage() {
                     {names[seat.user_id] ?? "…"}
                   </span>
                   <span className="tags">
+                    {bots.has(seat.user_id) && <span className="badge" data-tone="ok">AI</span>}
                     {seat.user_id === room.created_by && <span className="badge">房主</span>}
                     <span className="badge" data-tone={ready ? "ok" : "warn"}>
                       {ready ? "已准备" : "未准备"}
                     </span>
                     {!isOnline && <span className="badge">离线</span>}
                   </span>
+                  {isHost && room.status === "lobby" && bots.has(seat.user_id) && (
+                    <button className="btn btn--ghost" onClick={() => removeBot(seat.user_id)}>
+                      请离座
+                    </button>
+                  )}
                 </div>
               );
             })}
@@ -277,7 +310,7 @@ export default function RoomPage() {
               </button>
               <p className="hint">
                 {seats.length < 3
-                  ? "3 人才能开桌，还差人。"
+                  ? "3 人才能开桌——等人，或者请 AI 入座。"
                   : notReady.length
                     ? `等${notReady.join("、")}准备好就能开桌。`
                     : "都准备好了，可以开桌。"}

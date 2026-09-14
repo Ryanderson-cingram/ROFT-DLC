@@ -2,7 +2,7 @@
 // 迁移里的 seed 必须内嵌同一份 JSON。任一处手改（双源漂移）都在这里红。
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { build, ENUMS, outPath, parseFence, toEffect } from '../../../../scripts/gen-skill-defs.ts';
+import { build, checkAfterUsed, ENUMS, outPath, parseFence, toEffect } from '../../../../scripts/gen-skill-defs.ts';
 import { skillDefs } from './registry.ts';
 import type { RevealWindow, SkillEffect, SkillEffectKind, SkillWindow } from './types.ts';
 
@@ -226,5 +226,25 @@ describe('L6 后置程序的名字（02-methodology §6 的 procedure）', () =>
   it('写了 procedure 却没在 modifies 里点名 draw_procedure，也红', () => {
     expect(() => toEffects('    modifies: [draw_count]\n    layer: [L2]\n    values: { L2: 1 }\n    procedure: draw_then_discard'))
       .toThrow(/没在 modifies 里点名/);
+  });
+});
+
+// 02 §6 的 `after_used`（#15-3 八门②）：指错了或标错了地方都要在生成时炸，不能静默不生效
+describe('after_used 的两条约束', () => {
+  type E = Parameters<typeof checkAfterUsed>[0][number];
+  const once = { key: '1', kind: 'active', once: 'once' } as E;
+  it('指向同技能的一条 once: once、标在被动类子效果上 → 通过（八门的形状）', () => {
+    expect(() => checkAfterUsed([once, { key: '2a', kind: 'status_grant', after_used: '1' } as E], 'x')).not.toThrow();
+  });
+  it('指向不存在的 key → 炸', () => {
+    expect(() => checkAfterUsed([once, { key: '2a', kind: 'passive', after_used: '9' } as E], 'x')).toThrow(/不是本技能的一条 once/);
+  });
+  it('指向一条不记账的效果（once: unlimited）→ 炸', () => {
+    const unlimited = { key: '1', kind: 'active', once: 'unlimited' } as E;
+    expect(() => checkAfterUsed([unlimited, { key: '2a', kind: 'passive', after_used: '1' } as E], 'x')).toThrow(/不是本技能的一条 once/);
+  });
+  it('标在主动上 → 炸（发动路径不经 liveDef）', () => {
+    const other = { key: '2', kind: 'active', once: 'unlimited', after_used: '1' } as E;
+    expect(() => checkAfterUsed([once, other], 'x')).toThrow(/不能标 after_used/);
   });
 });

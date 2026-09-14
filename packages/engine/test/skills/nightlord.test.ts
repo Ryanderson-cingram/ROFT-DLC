@@ -36,7 +36,7 @@ describe("司夜① 打出无色牌获盗", () => {
     const r = play(s, 0, s.board!.hands[0][0].id, { chosenColor: "G" }, roll(2));
     expect(r.rejected).toBeUndefined();
     expect(r.events.map((e) => e.type)).toEqual(["cardPlayed", "diceRolled", "marksGained"]);
-    expect(r.events[1].public).toEqual({ seat: 0, reason: "nightlord-steal", values: [2] });
+    expect(r.events[1].public).toEqual({ seat: 0, reason: "nightlord-steal", values: [2], skillId: "club-3" });
     expect(r.events[2].public).toEqual({ seat: 0, mark: "盗", n: 2, total: 2 });
     expect(stealsOf(r.state)).toBe(2);
     // 变色牌不是停/转：照常交给下家

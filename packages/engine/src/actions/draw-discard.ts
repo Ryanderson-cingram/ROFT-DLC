@@ -47,7 +47,7 @@ export function runResume(
     // 忍戒♠J：吃完惩罚、多摸、弃完，回合就此交出去（P10：吃下之后不能再出牌）。
     // passTurn 读的是**弃完之后**的手牌，U6 的声明按最终张数结算——所以它排在这里，不在开窗口之前
     case "afterPunish":
-      return { state: commit(state, { ...b, ...passTurn(b, ctx.now, seat) }, "turnStart"), events };
+      return { state: commit(state, { ...b, ...passTurn(b, seat) }, "turnStart"), events };
     // 八门♠8①：阶段 1 的主动，弃完**回合还在自己手上**（还能出牌），所以只回到 turnStart
     case "afterSkill":
       return { state: commit(state, b, "turnStart"), events };

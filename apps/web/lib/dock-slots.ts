@@ -89,6 +89,9 @@ const GROUP_LABEL: Partial<Record<Action["type"], string>> = {
   playCards: "掷骰打",
   // 中槽里唯一会多条并存的 respond 是影歌①的亮牌（劫营 / 远星 / 洗牌③走手牌高亮，不占槽）
   respond: "亮牌",
+  // 右槽里 drawCard 打头的多条只有「摸牌 + 结束回合」（神授♥5，01-S17）。原来回落成「摸牌」，
+  // 跟「只能摸」的单按钮逐字相同——能不能直接结束，点下去之前看不出来（issue #15 第 2 条）
+  drawCard: "摸牌 / 结束回合",
 };
 
 const fill = (name: SlotName, actions: Action[], s: ClientSnapshot, nameOf: NameOf, reason: string): Slot => {
@@ -128,9 +131,15 @@ export function dockSlots(s: ClientSnapshot, nameOf: NameOf): DockSlots {
 
   const hasCostCards = costActionsOf(s).size > 0;
   const you = s.players.find((p) => p.seat === s.youSeat);
+  // 合纵/连横（06-Q70 #8）：盟友被封，没被封的这一方身上没有「封印」，只能从结盟 + 盟友状态推
+  const pair = s.alliance?.allied ? s.alliance.seats : null;
+  const ally = pair?.includes(s.youSeat) ? pair.find((x) => x !== s.youSeat) : undefined;
+  const allySealed = !!s.players.find((p) => p.seat === ally)?.statuses.includes("封印");
   const skillReason =
-    // 01-P9：被封印期间整张技能卡是关着的（主动发不了、被动也不生效）
-    you?.statuses.includes("封印") ? "被血棘封印：技能连被动一起关着"
+    // 01-P9：被封印期间整张技能卡是关着的。理由只进技能弹窗，那里的状态行已经写全了为什么、
+    // 怎么解（`sealNote`），这里保持短句，免得同一个弹窗说两遍
+    you?.statuses.includes("封印") ? "技能封印中"
+    : allySealed ? "盟友被封，结盟暂时失效"
     // P1：惩罚窗口里只有叠或吃——除非某条效果声明了豁免（影歌②就有），那条会占住这个槽
     : w?.type === "punishStack" ? "惩罚回合不能用主动技能"
     : !you?.skillId ? "你还没有技能"

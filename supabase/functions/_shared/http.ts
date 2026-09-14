@@ -11,12 +11,24 @@ const cors = {
 export const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: cors });
 
+/**
+ * 响应发出去之后接着跑 `p`（Edge Runtime 的 `waitUntil` 保住 isolate）。
+ * 返回 false = 没有这个全局（本地 `functions serve` 的某些版本），等不等它由调用方定。
+ */
+export function waitUntil(p: Promise<unknown>): boolean {
+  const rt = (globalThis as { EdgeRuntime?: { waitUntil(p: Promise<unknown>): void } }).EdgeRuntime;
+  rt?.waitUntil(p);
+  return !!rt;
+}
+
 /** 每个房间接口都要的三件事：预检、鉴权、service client。 */
 export function serveAuthed(
   fn: (args: {
     body: Record<string, unknown>;
     user: User;
     svc: SupabaseClient;
+    /** 原始请求。只有「拿调用者的 JWT 再去打另一个函数」用得上（room-action 唤醒 bot）。 */
+    req: Request;
   }) => Promise<Response>,
 ) {
   Deno.serve(async (req) => {
@@ -32,6 +44,6 @@ export function serveAuthed(
         return json({ error: "bad_json" }, 400);
       }
     }
-    return await fn({ body, user, svc: serviceClient() });
+    return await fn({ body, user, svc: serviceClient(), req });
   });
 }

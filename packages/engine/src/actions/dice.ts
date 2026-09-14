@@ -9,6 +9,10 @@
  * 随机的结果一律入事件（`diceRolled`；骰子是当众掷的，所以点数进 public）——重放读事件
  * 不重掷。被接管时两次掷骰各发一条，历史上看得见「原掷 2，被谁重掷成 0」。
  *
+ * 两层，都在这个文件里：`publicRoll` 是**唯一**产生骰点的地方（掷 + 发事件），
+ * `rollWithTakeover` 在它上面再叠一层强袭②的接管窗口。不开放裸掷骰函数——绕开 `publicRoll`
+ * 就没有事件，牌桌看不见、记录里没有、统计也漏（issue #15-1：伤逝就是这么漏的）。
+ *
  * 接管窗口是 `punishStack` 那种**先到先得**语义：一人响应，窗口即关。
  */
 import { resumeBloodthorn } from "./bloodthorn.ts";
@@ -22,10 +26,37 @@ import type { SkillData } from "../skills/draw-passives.ts";
 import type { SkillDef, SkillEffect } from "../skills/types.ts";
 import type { ApplyResult, Board, Ctx, EngineEvent, GameState, PendingDice, ResumeSpec } from "../types.ts";
 
-/** 01-R1：三面骰，每颗 0/1/2。随机只来自注入的 `rng`。 */
-export function rollDice(rng: () => number, n: number): number[] {
-  return Array.from({ length: n }, () => Math.floor(rng() * 3));
+/**
+ * 公开掷骰：01-R1 三面骰，每颗 0/1/2，随机只来自注入的 `rng`。点数与事件一起交出去，
+ * 调用方原样把 `event` 摊进自己的事件流——牌桌上的骰子（`index.ts::recordDice`）、行动记录、统计都读它。
+ *
+ * - `skillId` = 起因技能，取掷骰者身上**亮着的**那张：今天掷骰者恒为技能持有者（接管重掷时就是强袭者）。
+ *   没亮出不写，写了等于当众念出暗牌（V3）。
+ *   ponytail: 不意♦Q「负方掷骰」这类掷骰者 ≠ 持有者的技能落地时，改由调用方显式传 skillId。
+ * - `target` = 按点数摸牌的那个人（血棘①的被封者）；掷骰者自己摸（伤逝）或没有人摸时缺席。
+ */
+export function publicRoll(
+  board: Board,
+  seat: number,
+  reason: string,
+  n: number,
+  ctx: Ctx,
+  target?: number,
+): { values: number[]; event: EngineEvent } {
+  const values = Array.from({ length: n }, () => Math.floor(ctx.rng() * 3));
+  const skillId = board.revealed[seat] ? board.skills[seat] : null;
+  return {
+    values,
+    event: {
+      type: "diceRolled",
+      public: { seat, reason, values, ...(skillId && { skillId }), ...(target === undefined ? {} : { target }) },
+    },
+  };
 }
+
+/** 续跑指令里带 `target` 的，那个座位就是按点数摸牌的人。按形状取，不认 `kind`。 */
+export const diceTarget = (resume: ResumeSpec): number | undefined =>
+  "target" in resume ? resume.target : undefined;
 
 /**
  * **resume 注册处**：骰子定了之后按 `kind` 续跑。
@@ -50,7 +81,7 @@ function runResume(
 }
 
 /** 04 ♦1②：`kind: response` + `window: on_dice_roll` + `modifies: dice`。按定义找，不认技能 id。 */
-const isTakeover = (e: SkillEffect) =>
+export const isTakeover = (e: SkillEffect) =>
   e.kind === "response" && e.window === "on_dice_roll" && !!e.modifies?.includes("dice");
 
 /** 01-P9：封印把技能整个关掉（`sealable` 缺席 = 默认可封）。 */
@@ -74,15 +105,17 @@ function takeoverActors(b: Board, data: SkillData = SKILL_DATA): number[] {
   });
 }
 
+/** 强袭①那条：`kind: on_play` + `modifies` 同时含 `punish_amount` 与 `dice`。 */
+export const isAssaultDice = (x: SkillEffect) =>
+  x.kind === "on_play" && !!x.modifies?.includes("punish_amount") && x.modifies.includes("dice");
+
 /**
  * `seat` 打出 +2/+4 时可以掷几颗骰子来定这一张的倍率（强袭①）。0 = 没有这项能力。
- * 同样按定义找：`kind: on_play` + `modifies` 同时含 `punish_amount` 与 `dice`；颗数从 `values` 读。
+ * 同样按定义找（`isAssaultDice`）；颗数从 `values` 读。
  */
 export function punishDiceFor(b: Board, seat: number, def?: SkillDef): number {
   if (!def || !b.revealed[seat] || sealedOff(b, seat, def)) return 0;
-  const e = (def.effects ?? []).find(
-    (x) => x.kind === "on_play" && x.modifies?.includes("punish_amount") && x.modifies.includes("dice"),
-  );
+  const e = (def.effects ?? []).find(isAssaultDice);
   return e ? (paramsOfEffect(e).counts.dice ?? 0) : 0;
 }
 
@@ -100,8 +133,7 @@ export function rollWithTakeover(
   ctx: Ctx,
   data: SkillData = SKILL_DATA,
 ): ApplyResult {
-  const values = rollDice(ctx.rng, n);
-  const rolled: EngineEvent = { type: "diceRolled", public: { seat, reason, values } };
+  const { values, event: rolled } = publicRoll(board, seat, reason, n, ctx, diceTarget(resume));
 
   const actors = takeoverActors(board, data);
   if (actors.length === 0) {
@@ -157,11 +189,8 @@ export function settleTakeover(
   if (choice === "pass") return runResume(cleared, b, d.resume, d.values, ctx);
 
   if (!takeoverActors(b, data).includes(seat)) return reject(state, "suppressed");
-  // 04 ♦1：重掷**同数量**一次。第二次掷骰同样入事件，重放读它不重掷。
-  const values = rollDice(ctx.rng, d.values.length);
+  // 04 ♦1：重掷**同数量**一次。第二次掷骰同样入事件（起因记在接管者的强袭上），重放读它不重掷。
+  const { values, event } = publicRoll(b, seat, `${d.reason}-takeover`, d.values.length, ctx, diceTarget(d.resume));
   const r = runResume(cleared, b, d.resume, values, ctx);
-  return {
-    ...r,
-    events: [{ type: "diceRolled", public: { seat, reason: `${d.reason}-takeover`, values } }, ...r.events],
-  };
+  return { ...r, events: [event, ...r.events] };
 }

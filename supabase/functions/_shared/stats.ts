@@ -38,6 +38,23 @@ export interface StatsRow {
 const KNOWN = new Set(ACHIEVEMENTS.map((a) => a.id));
 
 /**
+ * 这一局算不算进统计：**座位上每一个人都确认是真人**才算（2026-09-13 拍板，
+ * `2026-08-22-llm-bot-player.md` §11.1）。
+ *
+ * 有 AI 就整局不结算——累计量、成就、近况都不写，人类那一行也不写：
+ * 否则 1 真人 + 3 个兜底 AI 就能刷胜场、连胜和榜单。顺带，AI 是全服共用的几个账号，
+ * 不写它们的行，也就没有「同一个 AI 在两个房间同时终局、后写覆盖先写」的丢更新
+ * （player_stats 整份覆盖写，见 0006 的表注释；那条上限对真人仍在，一个人同时开两桌才撞得上）。
+ *
+ * 查不到 profile 的座位按「不能确认是真人」处理，同样不结算：统计是派生数据，
+ * 少记一局远比让 AI 局混进榜单便宜。
+ */
+export function countsForStats(userIds: string[], people: { id: string; is_bot: boolean }[]): boolean {
+  const humans = new Set(people.filter((p) => p.is_bot === false).map((p) => p.id));
+  return userIds.every((id) => humans.has(id));
+}
+
+/**
  * 终局那一步：把这一局碾成每个人的累计量与新解锁的成就。
  *
  * 返回 `{ rows, events }`——`rows` 塞进 RPC 的 `p_stats`，`events` 追加到这一次的
@@ -55,6 +72,12 @@ export async function tallyFinishedGame(
 ): Promise<{ rows: StatsRow[]; events: EngineEvent[] }> {
   const seats = result.state.seats ?? [];
   if (seats.length === 0) return { rows: [], events: [] };
+  const userIds = seats.map((s) => s.userId).filter(Boolean);
+
+  // 先问有没有 AI：有就整局不结算，后面三次读都省了
+  const { data: people, error: peopleError } = await svc.from("profiles").select("id, is_bot").in("id", userIds);
+  if (peopleError) throw peopleError;
+  if (!countsForStats(userIds, people ?? [])) return { rows: [], events: [] };
 
   const { data: stored, error } = await svc
     .from("room_events")
@@ -76,7 +99,6 @@ export async function tallyFinishedGame(
   // 「守夜人」按牌局的统一时区判，不看玩家当地时间（2026-08-11 拍板）。
   // 容器跑在 UTC，直接 getHours() 会把「深夜」算成悉尼的上午 10 点。
   const tallied = tallyGame(events, result.state, hourIn(new Date()));
-  const userIds = seats.map((s) => s.userId).filter(Boolean);
 
   // 两条读并发跑：一条拿此前的累计量，一条拿已经有的成就（去重的唯一口径）
   const [priorRes, ownedRes] = await Promise.all([

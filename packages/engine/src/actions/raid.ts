@@ -30,7 +30,7 @@ export const PASS = "pass";
  * 按定义找，不认技能 id——远星♦J 同样是 interrupt 的 response，靠它点名的
  * `play_legality` / `color_rule`（而不是 `turn_flow`）区分开。
  */
-const isRaid = (e: SkillEffect) =>
+export const isRaid = (e: SkillEffect) =>
   e.kind === "response" && e.window === "interrupt" && !!e.modifies?.includes("turn_flow");
 
 /**
@@ -115,14 +115,17 @@ export function settleRaid(
     // 所以「洗牌中间态 + 打断窗口」并存的牌桌走不到这里），但触发面一旦再放宽就会留下
     // 一个没有窗口的孤儿中间态——正是 fuzz 那条「中间态与窗口同生共死」要抓的东西
     const { parallelPending: _resumed, playPending: _done, shufflePending: _shuffle, ...cleared } = b;
+    // 放弃也要有一条事件（超时走的是同一支）：并列与「单张接着交回合」这两支自己一条都不发，
+    // 而 `apply_room_action` 拒收零事件的提交 → 500，重试与超时催促同样 500，整桌卡死在这个窗口
+    const passed: EngineEvent[] = [{ type: "raidPassed", public: { seat: action.seat } }];
     // 并列：整组早就落地了，只剩交回合（2026-08-02 之后没有「接着摆下一张」这回事）
     if (pend)
       return {
-        state: commit(state, { ...cleared, ...passTurn(cleared, ctx.now, pend.seat) }, "turnStart"),
-        events: [],
+        state: commit(state, { ...cleared, ...passTurn(cleared, pend.seat) }, "turnStart"),
+        events: passed,
       };
     // 单张：把这次出牌余下的结算跑完（收官 / 获盗 / 惩罚链 / 交回合）
-    return settlePlay(state, cleared, single!.seat, b.playedPile[0], single!.dice, ctx, [], data);
+    return settlePlay(state, cleared, single!.seat, b.playedPile[0], single!.dice, ctx, passed, data);
   }
   if (action.choice !== RAID) return reject(state, "bad_choice");
 
@@ -166,7 +169,7 @@ export function settleRaid(
   );
   const drawn: Board = { ...r.board, hands: giveTo(r.board, victim, r.drawn) };
   // G5：打断者**不进回合**，从他的下家继续
-  const passed = passTurn(drawn, ctx.now, action.seat);
+  const passed = passTurn(drawn, action.seat);
   const board: Board = {
     ...drawn,
     ...passed,

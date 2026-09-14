@@ -11,9 +11,8 @@
  *       环境变量 `FUZZ_GAMES=2000 FUZZ_SEED0=1` 可调局数与起始 seed。
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, isPlayable, legalActions, projectView } from "../src/index.ts";
-import { stalemate } from "../src/legal.ts";
-import { multiPlayAllowed } from "../src/skills/primitives/playability.ts";
+import { applyAction, legalActions, projectView } from "../src/index.ts";
+import { playableFor, stalemate } from "../src/legal.ts";
 import { SKILL_DATA } from "../src/skills/draw-passives.ts";
 import { lcg, lobby } from "./helpers.ts";
 import type { Action, Card, Color, GameState, RulePack } from "../src/types.ts";
@@ -84,13 +83,16 @@ function enrich(state: GameState, a: Action, rand: () => number): Action {
   return a;
 }
 
-/** legalActions 不枚举并列♥4 的多张组合（会爆炸），跑测器自己搭，否则劫营那条路永远盖不到。 */
+/**
+ * legalActions 不枚举并列♥4 的多张组合（会爆炸），跑测器自己搭，否则劫营那条路永远盖不到。
+ *
+ * **不问座位有没有多打权利**，谁凑得出形状谁就试（#15-4）：候选若由引擎的权利判定生成，
+ * 再拿同一个判定去验，撞形状的误判结构上抓不到。权利由 `runGame` 里那条独立不变式验。
+ */
 function multiPlays(state: GameState, seat: number): Action[] {
   const b = state.board!;
   if (state.pendingWindow || state.phase !== "turnStart" && state.phase !== "play") return [];
   if (seat !== b.currentSeat || b.punish || b.drawnPlayable) return [];
-  const def = b.skills[seat] ? SKILL_DATA.byId.get(b.skills[seat]!) : undefined;
-  if (!multiPlayAllowed(b, seat, def)) return [];
   const hand = b.hands[seat];
   const out: string[][] = [];
   const byFace = new Map<string, Card[]>();
@@ -109,10 +111,9 @@ function multiPlays(state: GameState, seat: number): Action[] {
   for (const [, cs] of byColor) if (cs.length >= 6) out.push(cs.slice(0, 6).map((c) => c.id));
   // 04 ♥4：**首张**要接得上牌顶。组内顺序是提交者的自由，所以把能接的那张挪到组首；
   // 一张都接不上的组连提交的价值都没有（纯粹刷 reject）。
+  // 问 playableFor 不问 isPlayable：专精②、五彩这些座位级的放宽/限制也要盖到
   return out.flatMap((ids): Action[] => {
-    const i = ids.findIndex((id) =>
-      isPlayable(hand.find((x) => x.id === id)!, b.playedPile[0], b.activeColor, b.activeFace),
-    );
+    const i = ids.findIndex((id) => playableFor(b, seat, hand.find((x) => x.id === id)!));
     return i < 0 ? [] : [{ type: "playCards", seat, cardIds: [ids[i], ...ids.filter((_, j) => j !== i)] }];
   });
 }
@@ -206,11 +207,12 @@ function invariants(
     return "牌堆已枯竭却没有判平局（U8）";
   // 非终局：手牌为 0 的人只能是 winner。
   // 例外：司夜②盲抽走对手仅剩的那张时，`swapReturn` 窗口挂着期间对手确实是 0 张（还牌即恢复）；
-  // 洗牌当末牌打出时，`shuffleCancel` 窗口挂着期间打出者也是 0 张（重分或 U5 补摸即恢复）。
-  if (
-    after.phase !== "finished" && w?.type !== "swapReturn" && w?.type !== "shuffleCancel" &&
-    b.hands.some((h) => h.length === 0)
-  )
+  // 洗牌当末牌打出时，`shuffleCancel` 窗口挂着期间打出者也是 0 张（重分或 U5 补摸即恢复）；
+  // 选的是②摸 1 弃 1 而打出者持神授♥5 时，那 1 张不在 S17b 的五种必摸里，先开 `drawOffer` 问他摸不摸——
+  // 问的时候他也是 0 张（摸了弃了、或不摸，交回合前 U5 都会补摸 1 张）。
+  const zeroInWindow = (seat: number) =>
+    w?.type === "swapReturn" || w?.type === "shuffleCancel" || (w?.type === "drawOffer" && w.actors.includes(seat));
+  if (after.phase !== "finished" && b.hands.some((h, seat) => h.length === 0 && !zeroInWindow(seat)))
     return `非终局却有座位手牌为 0（${b.hands.map((h) => h.length).join("/")}）`;
 
   // 不卡死：有窗口时至少一个 actor 有动作；没窗口时至少一个座位有动作
@@ -325,6 +327,19 @@ function runGame(
     for (const e of result.events) bump(COVER.events, e.type);
     if (result.rejected) bump(COVER.events, `rejected:${result.rejected.reason}`);
 
+    // #15-4：多打被接受 ⇒ 这个座位的定义里有 `play_count`、已亮出、没被封印。
+    // 故意不调引擎的权利判定：这里要的是一个独立的 oracle（惩罚回合在权利闸门之前就拒了）
+    if (action.type === "playCards" && action.cardIds.length > 1 && !result.rejected) {
+      const b = state.board!;
+      const def = SKILL_DATA.byId.get(b.skills[action.seat] ?? "");
+      const counts = !!def?.effects?.some((e) => e.modifies?.includes("play_count"));
+      if (!counts || !b.revealed[action.seat] || b.statuses[action.seat]?.includes("封印"))
+        return fail(step, "不变式", `座位 ${action.seat}（${b.skills[action.seat]}）没有多打权利却多打成功`);
+    }
+    // `apply_room_action` 拒收零事件的提交（幂等键记在第一条事件上）：接受了却一条事件都不发，
+    // 线上就是 500，而重试与超时催促走的是同一条路——整桌永远卡在这一步
+    if (!result.rejected && result.events.length === 0)
+      return fail(step, "不变式", `动作被接受却没有任何事件：${JSON.stringify(action)}`);
     const bad = invariants(state, result.state, total, !result.rejected);
     state = result.state;
     if (bad) return fail(step, "不变式", bad);
@@ -472,7 +487,8 @@ describe("随机对局不变式", () => {
     for (const w of ["interrupt", "diceTakeover", "soulHarvest", "swapReturn", "drawDiscard"])
       expect(COVER.windows.get(w) ?? 0, `窗口 ${w} 一次都没开到`).toBeGreaterThan(0);
     // unoMiscalled：跑测器会在任意手牌数下按那颗常亮的按钮，虚喊本来就该大量出现
-    for (const e of ["farstarUsed", "sealed", "unoCalled", "unoCaught", "unoMiscalled"])
+    // rejected:single_card_only：没有权利的座位确实试过多打，`runGame` 里那条权利不变式才不是空转
+    for (const e of ["farstarUsed", "sealed", "unoCalled", "unoCaught", "unoMiscalled", "rejected:single_card_only"])
       expect(COVER.events.get(e) ?? 0, `事件 ${e} 一次都没发生`).toBeGreaterThan(0);
   });
 });

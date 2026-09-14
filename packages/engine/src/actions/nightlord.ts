@@ -52,15 +52,13 @@ const effectOf = (b: Board, seat: number, data: SkillData, pick: (e: SkillEffect
   return (def.effects ?? []).find(pick);
 };
 
-/**
- * 司夜①此刻打出无色牌能掷几颗骰（0 = 没有这项能力）。
- * 按定义找：`kind: on_play` + `modifies` 含 `dice`；强袭①同为 on_play，靠它另外点名的
- * `punish_amount` 区分开。颗数从 `values.dice` 读。
- */
+/** ①那条：`kind: on_play` + `modifies` 含 `dice`；强袭①同为 on_play，靠它另外点名的 `punish_amount` 区分开。 */
+export const isStealDice = (x: SkillEffect) =>
+  x.kind === "on_play" && !!x.modifies?.includes("dice") && !x.modifies.includes("punish_amount");
+
+/** 司夜①此刻打出无色牌能掷几颗骰（0 = 没有这项能力）。颗数从 `values.dice` 读。 */
 export function stealDiceFor(b: Board, seat: number, data: SkillData = SKILL_DATA): number {
-  const e = effectOf(b, seat, data, (x) =>
-    x.kind === "on_play" && !!x.modifies?.includes("dice") && !x.modifies.includes("punish_amount"),
-  );
+  const e = effectOf(b, seat, data, isStealDice);
   return e ? (paramsOfEffect(e).counts.dice ?? 0) : 0;
 }
 
@@ -88,12 +86,12 @@ export function resumeNightlord(
     return { ...opened, events: [...events, ...opened.events] };
   }
   // 无色牌里只有 +4 开窗口；变色牌打完就交回合（它不是停/转，所以恒为跨 1 步）
-  return { state: commit(state, { ...b, ...passTurn(b, ctx.now, spec.seat) }, "turnStart"), events };
+  return { state: commit(state, { ...b, ...passTurn(b, spec.seat) }, "turnStart"), events };
 }
 
 /** ②那条子效果：`kind: meta_rule` + `window: turn_start`，一次要花的盗从 `values.marks` 读。 */
-const swapEffect = (b: Board, seat: number, data: SkillData) =>
-  effectOf(b, seat, data, (e) => e.kind === "meta_rule" && e.window === "turn_start");
+export const isStealSwap = (e: SkillEffect) => e.kind === "meta_rule" && e.window === "turn_start";
+const swapEffect = (b: Board, seat: number, data: SkillData) => effectOf(b, seat, data, isStealSwap);
 
 /** 只发给一个座位的私牌事件（`EngineEvent.private` 只支持单座位，所以双方各发一条）。 */
 const peek = (to: number, payload: Record<string, unknown>): EngineEvent => ({
@@ -190,16 +188,23 @@ export function swapActions(b: Board, seat: number, data: SkillData = SKILL_DATA
 }
 
 /**
+ * ③那条：`play_legality`（单张合法性，02 §6）+ `instant` + `values.marks`。
+ *
+ * `play_legality` 还有两个用户，后两个字段各挡一个：专精♥9② 同为 `meta_rule` + `play_legality`，
+ * 挡它的是 `instant`（它是 `while_revealed`；02 §6：`duration` 是合法的区分维度，别换成 `kind`）；
+ * 远星♦J 同为 `instant`，挡它的是它没有 `values.marks`——从前靠 `finalCardCost` 读不到门槛
+ * 才碰巧返回 null，现在写进判据。
+ */
+export const isFinalCardRelax = (x: SkillEffect) =>
+  !!x.modifies?.includes("play_legality") && x.duration === "instant" && x.values?.marks !== undefined;
+
+/**
  * ③：这张末牌能不能靠盗放宽出去，要扣几个盗。null = 用不了，走原 01-U5。
  * 门槛两档都从定义读：功能牌 `values.marks`、无色牌 `values.marks_wild`。
  * 「仍须合法打出」（06-Q11 / 01-S16）不在这里管——出牌路径的 isPlayable / 叠牌校验在前面。
- *
- * 与并列♥4 同样点名 `play_legality`（04 两处都这么标）。区分它们的是生命周期：
- * 并列是亮出期间常驻改写「一次能打几张」（`while_revealed`），③是出末牌当场结算一次
- * 的放宽（`instant`，且要付盗）。`multiPlayAllowed` 那一侧认的正是另一半。
  */
 export function finalCardCost(b: Board, seat: number, card: Card, data: SkillData = SKILL_DATA): number | null {
-  const e = effectOf(b, seat, data, (x) => !!x.modifies?.includes("play_legality") && x.duration === "instant");
+  const e = effectOf(b, seat, data, isFinalCardRelax);
   if (!e) return null;
   const { counts } = paramsOfEffect(e);
   const cost = isWild(card) ? counts.marks_wild : counts.marks;

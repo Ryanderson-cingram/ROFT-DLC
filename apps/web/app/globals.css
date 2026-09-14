@@ -307,10 +307,12 @@ button.card { padding: 0; border: 0; font: inherit; cursor: pointer; }
   min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   font-family: var(--font-display); font-size: 16px; letter-spacing: 0.04em;
 }
-.seat__you {
+.seat__you, .seat__ai {
   padding: 0 5px; border: 1px solid var(--piao-dim); border-radius: 3px;
   font-family: var(--font-mono); font-size: 10px; color: var(--piao);
 }
+/* AI 角标与名字抢宽度时让名字先省略，角标本身不缩 */
+.seat__ai { flex: none; }
 /* 已喊 UNO 的记号：跟名字同一行的一枚小徽，不占标记行 */
 .seat__uno { flex: none; padding: 0 6px; font-size: 10px; letter-spacing: 0.06em; }
 .seat__hand { grid-column: 2; justify-self: end; display: flex; align-items: baseline; gap: 4px; color: var(--qingyan); font-size: 12px; }
@@ -946,7 +948,7 @@ body[data-drawer="open"] .drawer-scrim { opacity: 1; pointer-events: auto; }
      一致的位置感比省那几像素值钱。 */
   .seat { gap: 2px 6px; width: 124px; padding: 4px 7px 5px; }
   .seat__name { font-size: 13px; }
-  .seat__you { padding: 0 3px; font-size: 9px; }
+  .seat__you, .seat__ai { padding: 0 3px; font-size: 9px; }
   .seat__hand { gap: 3px; }
   .seat__hand b { font-size: 15px; }
   .seat__tags { gap: 3px; min-height: 17px; }

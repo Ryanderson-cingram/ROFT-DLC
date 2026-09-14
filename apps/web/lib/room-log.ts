@@ -9,6 +9,7 @@
 import type { Card, ClientSnapshot, Color } from "@roft/engine";
 import { useEffect, useRef, useState } from "react";
 import { cardLabel, colorLabel, faceLabel } from "./cards";
+import { sealNote } from "./hud-copy";
 import { skillById } from "./skills";
 import { createClient } from "./supabase/client";
 
@@ -55,8 +56,10 @@ export function humanize(
       const cards = asList<Card>(p.cards ?? [p.card]);
       return { who: nameOf(seat), what: `打出 ${cards.map(asCard).join("、")}${color}` };
     }
+    // `replacedBy` = 这次张数被哪个技能整个改写了（L1：伤逝按掷骰点数、八门固定 8 张）。
+    // 写出来源，「吃下惩罚 6 张 / 摸了 0 张」才讲得通
     case "cardsDrawn":
-      return { who: nameOf(seat), what: `摸了 ${p.count} 张` };
+      return { who: nameOf(seat), what: `摸了 ${p.count} 张${p.replacedBy ? `（按${p.replacedBy}结算）` : ""}` };
     case "turnEnded":
       return { who: nameOf(seat), what: "结束回合" };
     case "deckReshuffled":
@@ -98,21 +101,21 @@ export function humanize(
       };
     case "soulHarvestEnded":
       return { who: nameOf(seat), what: `攒到 ${p.gained} 个魂（共 ${p.souls} 个）`, kind: "skill" };
-    // 强袭♦1：骰子是当众掷的，两次（原掷 + 接管重掷）都在日志里看得见
-    case "diceRolled":
-      return {
-        who: nameOf(seat),
-        what: `${String(p.reason).endsWith("-takeover") ? "重掷" : "掷骰"} ${asList<number>(p.values).join("、")}`,
-        kind: "skill",
-      };
+    // 骰子是当众掷的（血棘①、司夜①、强袭①、伤逝），强袭②接管时两次（原掷 + 重掷）都在日志里看得见。
+    // `skillId` = 起因技能（重掷记在强袭者身上）；2026-09-14 之前的老事件没有它，只写动作
+    case "diceRolled": {
+      const verb = `${String(p.reason).endsWith("-takeover") ? "重掷" : "掷骰"} ${asList<number>(p.values).join("、")}`;
+      return { who: nameOf(seat), what: p.skillId ? `${skillName(p.skillId)}：${verb}` : verb, kind: "skill" };
+    }
     case "diceTakeoverOpened":
       return { who: nameOf(asList<number>(p.actors)[0]), what: "可以重掷这次骰子", kind: "skill" };
     // 03 §4 的状态是公开的（八门♠8②的五彩、寄生的心盲…）。谁给的走 skillId
     case "statusGranted":
       return { who: nameOf(seat), what: `${skillName(p.skillId)}：获得「${p.status}」`, kind: "skill" };
-    // 血棘♦2：封印与解封都是公开状态（03 §4）
+    // 血棘♦2：封印与解封都是公开状态（03 §4）。封印这条一次性写全为什么、怎么解——
+    // 事件只出一次不刷屏，坞里又不放说明文字；全场看的，所以一律点名（`sealNote` 不给 youSeat）
     case "sealed":
-      return { who: nameOf(seat), what: `被${nameOf(p.by as number)}封印了技能`, kind: "skill" };
+      return { who: nameOf(seat), what: sealNote(seat, p.by as number, nameOf), kind: "skill" };
     case "sealLifted":
       return {
         who: nameOf(seat),
@@ -141,6 +144,8 @@ export function humanize(
         kind: "skill",
       };
     }
+    case "raidPassed":
+      return { who: nameOf(seat), what: "不打断", kind: "skill" };
     case "raided":
       return {
         who: nameOf(p.by as number),
@@ -249,7 +254,10 @@ export function useRoomLog(
   const [events, setEvents] = useState<LogEvent[]>([]);
   const topSeq = useRef(0);
 
-  // 快照 version 一动必有新事件（同一事务写入）——增量拉 seq 更大的那截
+  // 快照 version 一动必有新事件（同一事务写入）——增量拉 seq 更大的那截。
+  // **新的在前**取：首次挂载（局中刷新、中途加入）时 seq > 0 的有几百条，升序 limit 取到的是
+  // 开局那 200 条，跑马灯和抽屉会一直停在很久以前（issue #15-1 复核）。
+  // ponytail: 两次拉取之间新增超过 200 条时中间那截丢了；一个动作批次远到不了，抽屉本来也只留 120 条。
   useEffect(() => {
     if (!roomId) return;
     (async () => {
@@ -259,16 +267,16 @@ export function useRoomLog(
         .select("id, seq, type, public_payload")
         .eq("room_id", roomId)
         .gt("seq", topSeq.current)
-        .order("seq", { ascending: true })
+        .order("seq", { ascending: false })
         .limit(200);
       if (!data?.length) return;
       // `topSeq.current` 是读改写竞态：查询读它、await 之后才写它，两次 effect 一重叠
       // （StrictMode 二次挂载、或 version 连着跳）就都读到旧值、拉回同一批行。
       // 所以两处都按幂等写：seq 只许涨，合并按 id 去重——重复拉取变成无害的空操作。
-      topSeq.current = Math.max(topSeq.current, data[data.length - 1].seq);
+      topSeq.current = Math.max(topSeq.current, data[0].seq);
       setEvents((prev) => {
         const seen = new Set(prev.map((e) => e.id));
-        const fresh = data.filter((e) => !seen.has(e.id)).reverse();
+        const fresh = data.filter((e) => !seen.has(e.id));
         return fresh.length ? [...fresh, ...prev].slice(0, 120) : prev;
       });
     })();

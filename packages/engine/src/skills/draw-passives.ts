@@ -1,18 +1,17 @@
 /**
  * 把「谁的定义声明了改摸牌数」翻译成 `resolveDrawCount` 吃的修正列表。
  *
- * 这里**没有一行是恩惠专属的**：它扫全场已亮出的技能，凡是定义里 `modifies` 含
+ * 这里**没有一行是恩惠专属的**：它扫全场**在生效**的子效果（`liveDef`），凡是 `modifies` 含
  * `draw_count` 的子效果，就按它自己声明的 `layer` 逐层产出修正，数值从参数表读。
  * 所以「再来一个改摸牌数的技能」= 改 JSON + 加一行数值，这个文件不动。
  *
  * 摆在 `skills/` 而不是 `actions/`，是因为它依赖定义与参数；`drawCards` 反过来调它，
- * 一个方向，没有环。规则：01-V3（亮出才生效）、01-P9/02 §2（封印）、02 §7。
+ * 一个方向，没有环。规则：01-V3（亮出才生效）、01-P9/02 §2（封印）、02 §6 的逐条闸门、02 §7。
  */
 import { paramsOfEffect } from "./params.ts";
 import { skills } from "./registry.ts";
-import { optionLive } from "./bard.ts";
+import { liveDef } from "./live.ts";
 import { PROCEDURES } from "./primitives/draw-modifier.ts";
-import { suppressionOf } from "./primitives/suppression.ts";
 import type { EffectParams } from "./params.ts";
 import type { DrawLayer, SkillDef, SkillEffect } from "./types.ts";
 import type { DrawModifier, DrawRequest } from "./primitives/draw-modifier.ts";
@@ -90,23 +89,16 @@ const matchesEvent = (appliesTo: EffectParams["appliesTo"], req: DrawRequest) =>
 
 export function drawModifiersFor(b: Board, req: DrawRequest, data: SkillData = SKILL_DATA): DrawModifier[] {
   const mods: DrawModifier[] = [];
-  b.skills.forEach((id, seat) => {
-    // V3：没亮出的技能对局面毫无影响
-    if (!id || !b.revealed[seat]) return;
-    const def = data.byId.get(id);
-    // 部分标注的条目（狂欢/伤逝/吟游…只搬了 §7 的 layer）声称不了自己机器可执行，
-    // 跟着它们的 layer 走只会撞上没有数值的层。它们本来也进不了抽 3 选 1 的池。
-    if (!def || def.structured !== true) return;
-    // P9/02 §2：封印把这个技能整个关掉（`sealable` 缺席 = 默认可封，02 §1）。
-    // 这里只看 `sealed` 一个源，不用 `isSuppressed`：`punishTurn` 那一源按 P1/T3 关的是
-    // **主动**技能，而被动照常结算（V8）——拿它压被动会让恩惠在每一次惩罚里都失效。
-    if (def.sealable !== false && suppressionOf(b, seat).includes("sealed")) return;
+  b.skills.forEach((_id, seat) => {
+    // V3 / 部分标注 / P9 封印 / 选项与 `after_used` 闸门全在 `liveDef` 里：
+    // 吟游只收被选中的那一支，八门的 +1 要发动过①才有（#15-3）。
+    // 部分标注的条目（狂欢/伤逝/吟游…只搬了 §7 的 layer）跟着 layer 走只会撞上没有数值的层，所以也挡在那里
+    const def = liveDef(b, seat, data);
+    if (!def) return;
     for (const e of def.effects ?? []) {
       // 改数字的（L0–L5，`draw_count`）与只改执行方式的（L6，`draw_procedure`）走同一条采集：
       // 02 §7 的层级机器把两者一起算完，L6 落在 `resolution.procedures` 里交给调用方执行
       if (!e.modifies?.some((m) => m === "draw_count" || m === "draw_procedure") || !e.layer) continue;
-      // 02 §6 的选项分支（吟游♣5 的四支歌声）：**被选中的那一支**才生效
-      if (!optionLive(b, def, e)) continue;
       const p = paramsOfEffect(e);
       // **按标记计价的不从这里产**（异议②的弃异：`values.L2` 是每枚的值，−1 × 实弃数才是 delta）。
       // 这个函数是纯的、也拿不到「玩家这次实付了几枚」，跟 L1 是同一条理由：由调用方算好

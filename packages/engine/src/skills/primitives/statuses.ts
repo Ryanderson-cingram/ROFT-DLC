@@ -7,6 +7,7 @@
  * 也不认识任何技能。
  */
 import { SKILL_DATA } from "../draw-passives.ts";
+import { liveDef } from "../live.ts";
 import type { SkillData } from "../draw-passives.ts";
 import type { Board } from "../../types.ts";
 
@@ -22,15 +23,9 @@ const EXCLUSIVE_TRIO = [RAINBOW, "心盲", "恋战"];
 export const hasStatus = (b: Board, seat: number, status: string): boolean =>
   b.statuses[seat]?.includes(status) ?? false;
 
-/** 他已亮出的技能有没有声明免疫这个状态（V3 没亮出不算数；封印期间连免疫一起关，01-P9）。 */
-function statusImmune(b: Board, seat: number, status: string, data: SkillData): boolean {
-  const id = b.skills[seat];
-  if (!id || !b.revealed[seat]) return false;
-  const def = data.byId.get(id);
-  if (!def || def.structured !== true) return false;
-  if (def.sealable !== false && (b.statuses[seat] ?? []).includes("封印")) return false;
-  return (def.effects ?? []).some((e) => e.immune?.includes(status));
-}
+/** 他在生效的技能有没有声明免疫这个状态（V3 没亮出不算数；封印期间连免疫一起关，01-P9——都在 `liveDef`）。 */
+const statusImmune = (b: Board, seat: number, status: string, data: SkillData): boolean =>
+  !!liveDef(b, seat, data)?.effects?.some((e) => e.immune?.includes(status));
 
 /** 能不能获得。三条否决全在这里，`grantStatus` 只是它的执行面。 */
 export function canGrantStatus(b: Board, seat: number, status: string, data: SkillData = SKILL_DATA): boolean {

@@ -231,6 +231,12 @@ evaluate(stats: PlayerStats, flags: GameFlags, owned: Set<string>): string[]
 同理 `bySkill` 只能从**终局 state** 读，不能从 `skillChosen` 事件读——
 那条事件的 payload 里没有 `skillId`（抽到什么是暗信息）。
 
+### 口径变更：伤逝的掷骰进骰子统计（2026-09-14，issue #15-1）
+
+伤逝♥10 吃下惩罚时掷的骰子，从前引擎直接掷、不发 `diceRolled`，所以 `diceRolled` / `diceHist` 与「骰徒」一直漏算这一类。
+引擎把所有掷骰收进同一个公开出口之后它开始进事件，`tallyGame` 一行没改就开始计入（按颗数计次、按点数落格）。
+**这是有意的口径变化**，之前的对局不回填（事件早已 purge，同 §7 风险④）。`tally.test.ts` 有一条对着真引擎的伤逝用例钉着。
+
 **测试**：47 个用例。最要紧的一半是拿**引擎真发出来的事件**对 payload 键名——
 写错一个键不会报错，只会让某个计数永远是 0。
 

@@ -83,6 +83,32 @@ describe("tallyGame · 对着真引擎的事件流", () => {
     const me = tallyGame(r.events, r.state, NOON).get(0)!.delta;
     expect(me.cardsDrawn).toBeGreaterThan(0);
   });
+
+  /* issue #15-1：伤逝从前直接掷骰、不发 diceRolled，这一类骰子一直没进统计（骰徒、骰子分布）。
+     有意的口径变化，spec 2026-08-10 §4 记了一笔。 */
+  it("伤逝吃下惩罚时掷的骰子计入 diceRolled 与 diceHist", () => {
+    const s: GameState = {
+      ...table([[card("R", "3")], [card("Y", "1")], [card("Y", "2")]], {
+        currentSeat: 1,
+        skills: [null, "heart-10", null],
+        revealed: [false, true, false],
+        punish: { initiator: 0, segments: [{ seat: 0, face: "+2", draw: 2 }, { seat: 0, face: "+4", draw: 4 }], total: 6 },
+      }),
+      phase: "play",
+      pendingWindow: { type: "punishStack", actors: [1], deadline: NOW, defaultChoice: "accept", resume: "play" },
+    };
+    const dice = [2, 1, 1];
+    let i = 0;
+    const r = applyAction(s, { type: "respond", seat: 1, windowId: `w${s.version}:punishStack`, choice: "accept" }, {
+      rng: () => (dice[i++ % dice.length] + 0.5) / 3,
+      now: NOW,
+    });
+    expect(r.rejected).toBeUndefined();
+
+    const me = tallyGame(r.events, r.state, NOON).get(1)!.delta;
+    expect(me.diceRolled).toBe(3); // +2 一颗、+4 两颗
+    expect(me.diceHist).toEqual([0, 2, 1]);
+  });
 });
 
 /* ------------------------------------------------------------ 计数与标记 */

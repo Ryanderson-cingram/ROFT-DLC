@@ -150,9 +150,12 @@ export default function LoginPage() {
       setError("登录状态过期了，重新登录一次。");
       return;
     }
+    // `ignoreDuplicates` 不是可有可无：默认的 upsert 生成 `ON CONFLICT DO UPDATE SET id = …`，
+    // 而 0010 只给了玩家 `username` 一列的 UPDATE 权限（`is_bot` 是权限位）→ 新用户起名直接 42501。
+    // DO NOTHING 只要 insert 权限；双击 / 第二个标签页已经建过档时也不报错（名字以先到的为准）。
     const { error: profileError } = await createClient()
       .from("profiles")
-      .upsert({ id: auth.user.id, username });
+      .upsert({ id: auth.user.id, username }, { ignoreDuplicates: true });
     if (profileError) {
       setBusy(false);
       setError("这个昵称存不下来：" + profileError.message);

@@ -352,7 +352,7 @@ describe("U7 宽限期 = 你自己的回合", () => {
     expect(caught.state.board!.hands[0]).toHaveLength(3);
   });
 
-  it("在别人回合里被顶到 1 张没有宽限期：劫营打断者满 1 秒后可抓", () => {
+  it("在别人回合里被顶到 1 张没有宽限期：劫营打断者当场（0ms）可抓", () => {
     const r2 = card("R", "2");
     const raider = card("R", "2");
     const s = table([[r2, card("R", "9")], [raider, card("B", "5")], [card("Y", "3"), card("Y", "4")]], {
@@ -370,7 +370,9 @@ describe("U7 宽限期 = 你自己的回合", () => {
     // 打断者手上只剩 1 张且没喊，而回合已经交给他的下家（G5）
     expect(cut.board!.hands[1]).toHaveLength(1);
     expect(cut.board!.currentSeat).toBe(2);
-    expect(catchIt(cut, 0, 1).rejected).toBeUndefined();
+    // 宽限给的是被打断的座位 0，不是打断者（01-U7b「门闩落在谁身上」）
+    expect(cut.board!.unoGrace?.seat).toBe(0);
+    expect(catchIt(cut, 0, 1, 0).rejected).toBeUndefined();
   });
 });
 

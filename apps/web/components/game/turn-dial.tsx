@@ -10,6 +10,11 @@ import { useBump } from "@/lib/use-bump";
 type Props = {
   snapshot: ClientSnapshot;
   nameOf: NameOf;
+  /**
+   * 这个座位是不是 AI（`profiles.is_bot`）。快照里没有这一位——它是账号属性不是牌局状态，
+   * 由页面跟昵称一起查好传进来；缺席 = 谁都不画 AI 角标。
+   */
+  isBot?: (seat: number) => boolean;
   /** 技能徽（每个人的都可点）。P3 接技能弹窗，本阶段只把座位号透出去。 */
   onSkillClick?: (seat: number) => void;
   /** 升起面板开着时整条轨关掉（见 `<GameTable>` 的 `inert`）。 */
@@ -27,7 +32,7 @@ type Props = {
  *
  * 客户端零规则：这里画的每一项都直接来自快照，抓漏喊按钮的有无一律看 `legalActions`。
  */
-export function TurnDial({ snapshot: s, nameOf, onSkillClick, inert, children }: Props) {
+export function TurnDial({ snapshot: s, nameOf, isBot, onSkillClick, inert, children }: Props) {
   const nowRef = useRef<HTMLLIElement>(null);
 
   // 窄屏轨是横滚的：当前行动者换人之后把他带回视口，不然「轮到谁」要靠手划才看得见
@@ -65,6 +70,12 @@ export function TurnDial({ snapshot: s, nameOf, onSkillClick, inert, children }:
               <span className="seat__top">
                 <span className="seat__name">{nameOf(p.seat)}</span>
                 {p.seat === s.youSeat && <span className="seat__you">你</span>}
+                {/* AI 秒喊、秒出，不标出来会被当成真人掉线或开挂。跟「你」同一种描边小徽，不跟 UNO 的实心徽混 */}
+                {isBot?.(p.seat) && (
+                  <span className="seat__ai">
+                    <span className="sr-only">由 </span>AI<span className="sr-only"> 操作</span>
+                  </span>
+                )}
                 {/* 已喊 UNO 是**这个人身上的一枚记号**，不是一条状态标记：塞进 .seat__tags
                     会跟状态/标记抢那一行的固定宽度（挂满时它先被挤出视野）。 */}
                 {/* 徽上只写得下「UNO」，但读屏得听见完整的一句（`title` 触屏与 AT 都拿不到，

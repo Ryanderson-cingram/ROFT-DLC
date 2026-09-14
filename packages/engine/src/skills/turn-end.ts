@@ -1,9 +1,9 @@
 /**
  * 回合结束触发的被动（02 §3 的 `window: turn_end`）。
  *
- * 第一个用户是八门♠8②「回合结束获五彩」，但这里**不认技能 id**：凡是已亮出的技能里
- * 有 `kind: status_grant` + `window: turn_end` + `grants` 的子效果，回合一交就按 `grants`
- * 赋状态。互斥、不叠层、领域免恋战三条由 03 §4 的原语兜底（`grantStatus`），这里不复述。
+ * 第一个用户是八门♠8②「回合结束获五彩」，但这里**不认技能 id**：凡是此刻**在生效**的子效果里
+ * 有 `kind: status_grant` + `window: turn_end` + `grants` 的，回合一交就按 `grants` 赋状态。
+ * 「在生效」由 `liveDef` 一处说了算（亮出、没封印、`after_used` 满足——八门要发动过①才给，#15-3）。互斥、不叠层、领域免恋战三条由 03 §4 的原语兜底（`grantStatus`），这里不复述。
  *
  * 落点在 `applyAction` 的出口（同 `settleUnoCall` / `settleStalemate`）：
  * 交回合的路径有七八条（出牌、摸牌、吃惩罚、跳过、洗牌重分…），逐条挂钩必漏，
@@ -11,22 +11,19 @@
  */
 import { rotateFuncPlay } from "./alliance.ts";
 import { grantStatus } from "./primitives/statuses.ts";
-import { suppressionOf } from "./primitives/suppression.ts";
+import { turnPassed } from "../legal.ts";
+import { liveDef } from "./live.ts";
 import { SKILL_DATA } from "./draw-passives.ts";
 import type { SkillData } from "./draw-passives.ts";
+import type { SkillEffect } from "./types.ts";
 import type { ApplyResult, Board, GameState } from "../types.ts";
 
-/** `seat` 此刻的回合末赋状态清单。V3 没亮出不算数；被封印时整支关掉（01-P9）。 */
-function grantsAtTurnEnd(b: Board, seat: number, data: SkillData): string[] {
-  const id = b.skills[seat];
-  if (!id || !b.revealed[seat]) return [];
-  const def = data.byId.get(id);
-  if (!def || def.structured !== true) return [];
-  if (def.sealable !== false && suppressionOf(b, seat).includes("sealed")) return [];
-  return (def.effects ?? []).flatMap((e) =>
-    e.kind === "status_grant" && e.window === "turn_end" ? (e.grants ?? []) : [],
-  );
-}
+/** `seat` 此刻的回合末赋状态清单（只收在生效的子效果，见 `liveDef`）。 */
+const grantsAtTurnEnd = (b: Board, seat: number, data: SkillData): string[] =>
+  (liveDef(b, seat, data)?.effects ?? []).flatMap((e) => (grantsOnTurnEnd(e) ? (e.grants ?? []) : []));
+
+/** 回合末赋状态那条的形状：`kind: status_grant` + `window: turn_end`。 */
+export const grantsOnTurnEnd = (e: SkillEffect) => e.kind === "status_grant" && e.window === "turn_end";
 
 /**
  * 交回合那一刻结算回合末的赋状态。判据与 `settleUnoCall` 同源：
@@ -41,7 +38,7 @@ export function settleTurnEnd(
   const b1 = r.state.board;
   if (r.rejected || !b0 || !b1) return r;
   const seat = b0.currentSeat;
-  if (b1.currentSeat === seat) return r;
+  if (!turnPassed(b0, b1)) return r;
 
   // 01-S14b：连击账在交回合那一刻轮转（这回合 → 上回合）。**无条件**，与技能无关
   let board = rotateFuncPlay(b1, seat);
