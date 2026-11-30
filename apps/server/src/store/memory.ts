@@ -333,6 +333,22 @@ export class MemoryRoomStore implements RoomStore {
     return room.botCalls;
   }
 
+  async loadEventsPage(
+    roomId: string,
+    opts: { beforeSeq?: number; limit: number },
+  ): Promise<{ events: StoredRoomEvent[]; hasMore: boolean }> {
+    const room = this.roomsById.get(roomId);
+    if (!room) return { events: [], hasMore: false };
+    const limit = Math.max(1, Math.min(50, Math.floor(opts.limit)));
+    const filtered =
+      typeof opts.beforeSeq === "number"
+        ? room.events.filter((e) => e.seq < opts.beforeSeq!)
+        : room.events;
+    const hasMore = filtered.length > limit;
+    const slice = filtered.slice(-limit).map((e) => structuredClone(e));
+    return { events: slice, hasMore };
+  }
+
   private resyncLobbySeats(room: InternalRoom): void {
     room.members.sort((a, b) => a.seat - b.seat);
     room.members.forEach((m, idx) => {

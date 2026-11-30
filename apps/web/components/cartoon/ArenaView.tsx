@@ -24,6 +24,7 @@ import {
 } from "@roft/client-core";
 import { ARENA_ORBIT_SVG_URI, skillArtBackgroundStyle, skillVisualOf, UNO_COLORS } from "@roft/design-tokens";
 import { BurstOverlay } from "./BurstOverlay";
+import { diceReasonLabel, DiceStage } from "./DiceStage";
 import { DraftModal } from "./DraftModal";
 import { EnvBackdrop } from "./EnvBackdrop";
 import { HandRail } from "./HandRail";
@@ -43,6 +44,9 @@ export interface ArenaViewProps {
   snapshot: ClientSnapshot;
   members: RoomMember[];
   events: ClientEvent[];
+  hasMoreLogsOnServer?: boolean;
+  loadingMoreLogs?: boolean;
+  onLoadOlderLogs?: () => void;
   pending: PendingInput | null;
   cues: EventCue[];
   handDelta?: HandDelta;
@@ -72,6 +76,9 @@ export function ArenaView({
   snapshot,
   members,
   events,
+  hasMoreLogsOnServer = false,
+  loadingMoreLogs = false,
+  onLoadOlderLogs,
   pending,
   cues,
   handDelta,
@@ -93,12 +100,15 @@ export function ArenaView({
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [inspectSeat, setInspectSeat] = useState<number | null>(null);
   const [logOpen, setLogOpen] = useState(false);
+  const [logLimit, setLogLimit] = useState(10);
   const [reversing, setReversing] = useState(false);
   const [freshCardIds, setFreshCardIds] = useState<Set<string>>(() => new Set());
+  const [launchingIds, setLaunchingIds] = useState<Set<string>>(() => new Set());
   const [slamDir, setSlamDir] = useState<SlamDirection>("self");
   const [drawFly, setDrawFly] = useState<{ key: string; dir: SeatPlacement } | null>(null);
   const [shaking, setShaking] = useState(false);
   const [activeBanner, setActiveBanner] = useState<EventCue | null>(null);
+  const [activeDiceCue, setActiveDiceCue] = useState<Extract<EventCue, { kind: "dice_roll" }> | null>(null);
   const prevDirRef = useRef(snapshot.direction);
   const seenCuesRef = useRef<Set<string>>(new Set());
   const ackTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
@@ -106,6 +116,7 @@ export function ArenaView({
   onAckCueRef.current = onAckCue;
   const freshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const diceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -132,7 +143,33 @@ export function ArenaView({
   const sortedHand = useMemo(() => sortHand(snapshot.yourHand), [snapshot.yourHand]);
   const slots = useMemo(() => dockSlots(snapshot, nameOf), [snapshot, nameOf]);
   const auras = useMemo(() => globalPicks(snapshot), [snapshot]);
-  const logs = useMemo(() => buildLogLines(events, nameOf).slice(-40).reverse(), [events, nameOf]);
+  const allLogs = useMemo(() => buildLogLines(events, nameOf).reverse(), [events, nameOf]);
+  const visibleLogs = useMemo(() => allLogs.slice(0, logLimit), [allLogs, logLimit]);
+  const hasMoreLogs = logLimit < allLogs.length || hasMoreLogsOnServer;
+
+  // 状态推进、报错或打开客户端选色/洗牌模态时清除乐观飞出态
+  useEffect(() => {
+    setLaunchingIds((prev) => (prev.size > 0 ? new Set() : prev));
+  }, [snapshot.version, error, pending]);
+
+  // 每次打开记录弹窗优先呈现最近 10 条；按 Escape 可关闭
+  useEffect(() => {
+    if (!logOpen) return;
+    setLogLimit(10);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setLogOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [logOpen]);
+
+  const handleLoadMoreLogs = () => {
+    const nextLimit = logLimit + 10;
+    setLogLimit(nextLimit);
+    if (nextLimit >= allLogs.length && hasMoreLogsOnServer && !loadingMoreLogs) {
+      onLoadOlderLogs?.();
+    }
+  };
 
   const youPlayer =
     snapshot.players.find((p) => p.seat === snapshot.youSeat) ?? snapshot.players[0];
@@ -204,6 +241,19 @@ export function ArenaView({
             flyTimerRef.current = setTimeout(() => setDrawFly(null), 360);
           }
         }
+      } else if (cue.kind === "dice_roll") {
+        // 自己正在处理 diceTakeover 窗口时由 BurstOverlay 承接，其余全场景（血棘/伤逝/司夜/强袭/他人重掷）由桌心演出
+        const ownTakeover =
+          snapshot.activeWindow?.type === "diceTakeover" &&
+          snapshot.activeWindow.actors.includes(snapshot.youSeat);
+        if (!ownTakeover && cue.values.length > 0) {
+          setActiveDiceCue(cue);
+          if (diceTimerRef.current) clearTimeout(diceTimerRef.current);
+          diceTimerRef.current = setTimeout(
+            () => setActiveDiceCue((cur) => (cur?.id === cue.id ? null : cur)),
+            1550,
+          );
+        }
       } else if (cue.kind === "punish_pulse") {
         setShaking(true);
         if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
@@ -245,6 +295,7 @@ export function ArenaView({
       ackTimers.clear();
       if (freshTimerRef.current) clearTimeout(freshTimerRef.current);
       if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
+      if (diceTimerRef.current) clearTimeout(diceTimerRef.current);
       if (flyTimerRef.current) clearTimeout(flyTimerRef.current);
       if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
     };
@@ -298,6 +349,24 @@ export function ArenaView({
     );
   }, [snapshot, selectedCard]);
 
+  const playWithFeedback = (
+    cards: Card[],
+    opts?: { mode?: ShuffleChoice; modifiers?: SkillBehavior[] },
+  ) => {
+    // 非无色/洗牌直接飞牌：先给瞬时上浮反馈，避免等待跨网回包时的滞涩感
+    const needsModal =
+      cards.length === 4 ||
+      (cards.length === 1 && (cards[0].color === null || (cards[0].face === "shuffle" && !opts?.mode)));
+    if (!needsModal && cards.length > 0) {
+      setLaunchingIds(new Set(cards.map((c) => c.id)));
+    }
+    if (opts) {
+      onPlayCards(cards, opts);
+    } else {
+      onPlayCards(cards);
+    }
+  };
+
   const handleCardClick = (card: Card) => {
     if (isMultiPending) {
       onTogglePendingCard(card.id);
@@ -306,15 +375,15 @@ export function ArenaView({
     if (selectedCardId === card.id) {
       setSelectedCardId(null);
       if (selectedPlayVariants.normal) {
-        onPlayCards([card]);
+        playWithFeedback([card]);
       } else if (selectedPlayVariants.boost) {
-        onPlayCards([card], { modifiers: ["card_value_boost"] });
+        playWithFeedback([card], { modifiers: ["card_value_boost"] });
       } else if (selectedPlayVariants.assault) {
-        onPlayCards([card], { modifiers: ["assault_dice"] });
+        playWithFeedback([card], { modifiers: ["assault_dice"] });
       } else if (selectedRespondAction) {
         onDispatch(selectedRespondAction);
       } else {
-        onPlayCards([card]);
+        playWithFeedback([card]);
       }
       return;
     }
@@ -580,7 +649,7 @@ export function ArenaView({
                   className="btn btn--gold btn--cta"
                   onClick={() => {
                     setSelectedCardId(null);
-                    onPlayCards([selectedCard]);
+                    playWithFeedback([selectedCard]);
                   }}
                 >
                   {isPenaltyStage ? "叠加此牌!" : "出牌"}
@@ -592,7 +661,7 @@ export function ArenaView({
                   className="btn btn--danger btn--cta-sub"
                   onClick={() => {
                     setSelectedCardId(null);
-                    onPlayCards([selectedCard], { modifiers: ["assault_dice"] });
+                    playWithFeedback([selectedCard], { modifiers: ["assault_dice"] });
                   }}
                 >
                   强袭掷骰打
@@ -604,7 +673,7 @@ export function ArenaView({
                   className="btn btn--indigo btn--cta-sub"
                   onClick={() => {
                     setSelectedCardId(null);
-                    onPlayCards([selectedCard], { modifiers: ["card_value_boost"] });
+                    playWithFeedback([selectedCard], { modifiers: ["card_value_boost"] });
                   }}
                 >
                   升 1 点打出
@@ -680,6 +749,7 @@ export function ArenaView({
             playableIds={handPlayableSet}
             pickedIds={isMultiPending ? multiPickedIds : selectedCardId ? [selectedCardId] : []}
             freshIds={freshCardIds}
+            launchingIds={launchingIds}
             multiMode={isMultiPending}
             peekOnly={isColorPicking}
             onCardClick={handleCardClick}
@@ -739,7 +809,14 @@ export function ArenaView({
         >
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <h2>行动记录</h2>
+              <h2>
+                行动记录
+                {allLogs.length > 0 ? (
+                  <small style={{ marginLeft: 8, fontSize: 12, color: "var(--ink-soft)", fontWeight: 700 }}>
+                    最近 {visibleLogs.length} 条
+                  </small>
+                ) : null}
+              </h2>
               <button
                 type="button"
                 className="icon-btn icon-btn--square"
@@ -749,25 +826,60 @@ export function ArenaView({
                 ×
               </button>
             </div>
-            {logs.length === 0 ? (
+            {visibleLogs.length === 0 ? (
               <p style={{ color: "var(--ink-soft)", textAlign: "center" }}>暂无记录</p>
             ) : (
-              <ul className="log-list">
-                {logs.map((line) => (
-                  <li key={line.seq}>
-                    <strong>{line.who}</strong>
-                    <span>{line.what}</span>
-                  </li>
-                ))}
-              </ul>
+              <>
+                <ul
+                  className="log-list"
+                  data-testid="log-list"
+                  onScroll={(e) => {
+                    const el = e.currentTarget;
+                    if (
+                      hasMoreLogs &&
+                      !loadingMoreLogs &&
+                      el.scrollHeight - el.scrollTop - el.clientHeight < 48
+                    ) {
+                      handleLoadMoreLogs();
+                    }
+                  }}
+                >
+                  {visibleLogs.map((line) => (
+                    <li key={line.seq}>
+                      <strong>{line.who}</strong>
+                      <span>{line.what}</span>
+                    </li>
+                  ))}
+                </ul>
+                {hasMoreLogs ? (
+                  <div style={{ display: "flex", justifyContent: "center", marginTop: 12 }}>
+                    <button
+                      type="button"
+                      className="btn btn--ghost btn--cta-sub"
+                      disabled={loadingMoreLogs}
+                      onClick={handleLoadMoreLogs}
+                      data-testid="load-more-logs-btn"
+                    >
+                      {loadingMoreLogs ? "加载中…" : "加载更早 10 条"}
+                    </button>
+                  </div>
+                ) : null}
+              </>
             )}
           </div>
         </div>
       ) : null}
 
-      {activeBanner ? (
+      {activeBanner || activeDiceCue ? (
         <div className="cue-stage" data-testid="cue-stage" aria-live="polite">
-          {activeBanner.kind === "uno_alert" ? (
+          {activeDiceCue ? (
+            <DiceStage
+              rollKey={activeDiceCue.id}
+              values={activeDiceCue.values}
+              caption={`${diceReasonLabel(activeDiceCue.reason)} · ${nameOf(activeDiceCue.seat)}`}
+            />
+          ) : null}
+          {activeBanner?.kind === "uno_alert" ? (
             <div key={activeBanner.id} className="cue-uno-burst">
               {activeBanner.variant === "called"
                 ? `${nameOf(activeBanner.seat)} UNO!`
@@ -775,7 +887,7 @@ export function ArenaView({
                   ? `抓到 ${activeBanner.target !== undefined ? nameOf(activeBanner.target) : ""} 漏喊!`
                   : `${nameOf(activeBanner.seat)} 误喊罚牌!`}
             </div>
-          ) : activeBanner.kind === "skill_reveal" || activeBanner.kind === "skill_activate" ? (
+          ) : activeBanner?.kind === "skill_reveal" || activeBanner?.kind === "skill_activate" ? (
             (() => {
               const def = skillById(activeBanner.skillId);
               const vis = skillVisualOf(activeBanner.skillId);
@@ -803,12 +915,12 @@ export function ArenaView({
                 </div>
               );
             })()
-          ) : activeBanner.kind === "status_change" ? (
+          ) : activeBanner?.kind === "status_change" ? (
             <div key={activeBanner.id} className="cue-status-pop">
               {nameOf(activeBanner.seat)}{" "}
               {activeBanner.action === "grant" ? `获得「${activeBanner.status}」` : `解除「${activeBanner.status}」`}
             </div>
-          ) : activeBanner.kind === "hands_shuffle" ? (
+          ) : activeBanner?.kind === "hands_shuffle" ? (
             <div key={activeBanner.id} className="cue-shuffle-ring">
               ✦ {nameOf(activeBanner.seat)} 发动全员洗牌!
             </div>

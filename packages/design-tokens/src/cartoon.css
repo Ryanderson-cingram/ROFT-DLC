@@ -961,7 +961,26 @@ body {
 .timer-fill { height: 100%; width: 100%; transform-origin: left center; background: linear-gradient(90deg, var(--gold), var(--danger)); transition: transform 100ms linear; }
 .timer-num { min-width: 30px; font-family: var(--font-num); font-size: 13px; font-weight: 900; color: var(--gold-hi); text-align: right; }
 
-.dice-row { display: flex; gap: 16px; }
+.dice-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border-radius: 22px;
+  border: 2px solid rgba(255, 216, 102, 0.52);
+  background: linear-gradient(155deg, rgba(48, 26, 92, 0.92), rgba(20, 11, 44, 0.95));
+  box-shadow: 0 6px 0 #120826, 0 18px 44px rgba(0, 0, 0, 0.65);
+  animation: stage-pop 220ms var(--ease-pop) both;
+}
+.dice-caption {
+  font-size: 13.5px;
+  font-weight: 900;
+  color: var(--gold-hi);
+  letter-spacing: 0.4px;
+  text-shadow: 0 2px 0 #1b0c34;
+}
+.dice-row { display: flex; gap: 16px; justify-content: center; }
 .die-cube {
   display: grid;
   place-items: center;
@@ -976,12 +995,35 @@ body {
   font-weight: 900;
   line-height: 1;
   box-shadow: 0 6px 0 #241036, 0 0 34px rgba(255, 216, 102, 0.72);
-  animation: die-tumble 520ms var(--ease-pop);
+}
+.die-cube.is-rolling {
+  animation: die-tumble 400ms var(--ease-pop) var(--die-delay, 0ms) both;
+}
+.die-cube.is-landed {
+  border-color: var(--gold-edge);
+  box-shadow: 0 0 0 3px var(--gold), 0 6px 0 #241036, 0 0 36px rgba(255, 224, 120, 0.95);
+  animation: die-land 240ms var(--ease-pop) both;
+}
+.dice-result-pill {
+  padding: 3px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--gold);
+  background: rgba(255, 216, 102, 0.16);
+  color: var(--gold-hi);
+  font-size: 13px;
+  font-weight: 900;
+  animation: cta-pop 200ms var(--ease-pop) both;
 }
 @keyframes die-tumble {
-  0% { transform: translateY(-28px) rotate(-140deg) scale(0.6); opacity: 0; }
-  70% { transform: translateY(4px) rotate(12deg) scale(1.08); opacity: 1; }
+  0% { transform: translateY(-34px) rotate(-220deg) scale(0.58); opacity: 0.2; }
+  45% { transform: translateY(6px) rotate(28deg) scale(1.1); opacity: 1; }
+  75% { transform: translateY(-6px) rotate(-14deg) scale(0.96); }
   100% { transform: translateY(0) rotate(0deg) scale(1); }
+}
+@keyframes die-land {
+  0% { transform: scale(1.16); }
+  65% { transform: scale(0.95); }
+  100% { transform: scale(1); }
 }
 
 .color-wheel {
@@ -1217,6 +1259,13 @@ body {
 }
 .hand-card.is-new-draw {
   animation: hand-draw-flip 420ms var(--ease-pop) backwards;
+}
+/* 乐观出牌瞬时反馈：点出牌瞬间立刻向上轻飞淡出，消除等待服务端回包时的僵硬感 */
+.hand-card.is-launching {
+  transform: translateY(-48px) scale(0.92) rotate(0deg);
+  opacity: 0.35;
+  pointer-events: none;
+  transition: transform 170ms ease-out, opacity 170ms ease-out;
 }
 @keyframes hand-draw-flip {
   0% {

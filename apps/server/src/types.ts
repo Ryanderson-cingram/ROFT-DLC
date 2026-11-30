@@ -93,6 +93,12 @@ export interface RoomStore {
 
   /** Bot 按步认领：同版本只允许单次调用模型，返回本局累计调用次数，冲突返回 null。 */
   claimBotStep(roomId: string, version: number): Promise<number | null>;
+
+  /** 分页读取更早的房间事件（按 `seq` 升序返回，`beforeSeq` 不传时取最新一页）。 */
+  loadEventsPage(
+    roomId: string,
+    opts: { beforeSeq?: number; limit: number },
+  ): Promise<{ events: StoredRoomEvent[]; hasMore: boolean }>;
 }
 
 export interface BotRuntimeOptions {

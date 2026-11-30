@@ -491,4 +491,61 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
     fireEvent.click(screen.getByRole("button", { name: "查看 小满 的技能与状态" }));
     expect(screen.queryByRole("button", { name: "轻触关闭" })).toBeNull();
   });
+
+  it("全场景掷骰动画（血棘单骰与强袭双骰）均通过 DiceStage 翻滚落定展示", () => {
+    vi.useFakeTimers();
+    try {
+      const snap = makeSnapshot();
+      renderArena(snap, {
+        cues: [
+          {
+            id: "cue:6:1:diceRolled",
+            seq: 1,
+            kind: "dice_roll",
+            seat: 1,
+            values: [2, 1],
+            reason: "bloodthorn",
+            isTakeover: false,
+            durationMs: 680,
+            blocking: true,
+          },
+        ],
+      });
+
+      const stage = screen.getByTestId("dice-stage");
+      expect(stage.getAttribute("data-rolling")).toBe("true");
+      expect(stage.textContent).toContain("血棘掷骰");
+      expect(stage.querySelectorAll(".die-cube").length).toBe(2);
+
+      act(() => {
+        vi.advanceTimersByTime(420);
+      });
+      expect(stage.getAttribute("data-rolling")).toBe("false");
+      expect(stage.textContent).toContain("掷出 2 / 1 点");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("行动记录首屏优先展示最近 10 条，支持渐进加载更早记录并向服务端拉页", () => {
+    const onLoadOlderLogs = vi.fn();
+    const events = Array.from({ length: 15 }, (_, idx) => ({
+      seq: idx + 1,
+      roomVersion: idx + 1,
+      type: "turnEnded",
+      public: { seat: idx % 4 },
+    }));
+    renderArena(makeSnapshot(), {
+      events,
+      hasMoreLogsOnServer: true,
+      onLoadOlderLogs,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "行动记录" }));
+    expect(screen.getByTestId("log-list").querySelectorAll("li").length).toBe(10);
+
+    fireEvent.click(screen.getByTestId("load-more-logs-btn"));
+    expect(screen.getByTestId("log-list").querySelectorAll("li").length).toBe(15);
+    expect(onLoadOlderLogs).toHaveBeenCalledTimes(1);
+  });
 });

@@ -367,6 +367,46 @@ export class SupabaseRoomStore implements RoomStore {
     return data === null ? null : Number(data);
   }
 
+  async loadEventsPage(
+    roomId: string,
+    opts: { beforeSeq?: number; limit: number },
+  ): Promise<{ events: StoredRoomEvent[]; hasMore: boolean }> {
+    const limit = Math.max(1, Math.min(50, Math.floor(opts.limit)));
+    let query = this.svc
+      .from("room_events")
+      .select("seq, room_version, type, public_payload, private_payload")
+      .eq("room_id", roomId)
+      .order("seq", { ascending: false })
+      .limit(limit + 1);
+    if (typeof opts.beforeSeq === "number" && Number.isSafeInteger(opts.beforeSeq)) {
+      query = query.lt("seq", opts.beforeSeq);
+    }
+    const { data, error } = await query;
+    if (error || !data) return { events: [], hasMore: false };
+
+    const rows = data as Array<{
+      seq: number;
+      room_version: number;
+      type: string;
+      public_payload: Record<string, unknown> | null;
+      private_payload: Record<string, unknown> | null;
+    }>;
+    const hasMore = rows.length > limit;
+    const events: StoredRoomEvent[] = rows
+      .slice(0, limit)
+      .reverse()
+      .map((row) => ({
+        seq: row.seq,
+        roomVersion: row.room_version,
+        type: row.type,
+        public: row.public_payload ?? {},
+        ...(extractPrivatePayload(row.private_payload)
+          ? { private: extractPrivatePayload(row.private_payload)! }
+          : {}),
+      }));
+    return { events, hasMore };
+  }
+
   private async tallyFinishedGame(roomId: string, result: ApplyResult) {
     const seats = result.state.seats ?? [];
     const userIds = seats.map((s) => s.userId).filter(Boolean);

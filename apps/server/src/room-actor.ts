@@ -56,6 +56,9 @@ export class RoomActor {
 
   private record: RoomRecord;
   private readonly conns = new Map<string, RoomConnection>();
+  private readonly idempotencyCache = new Map<string, number>();
+  private localBotClaimedVersion = -1;
+  private localBotCalls = 0;
   private queue: Promise<void> = Promise.resolve();
   private windowTimer: ReturnType<typeof setTimeout> | null = null;
   private botRunning = false;
@@ -209,6 +212,9 @@ export class RoomActor {
           const res = await this.store.restartRoom(this.roomId, userId, op.expectedVersion);
           if (!res.ok) return res;
           this.record = res.room;
+          this.idempotencyCache.clear();
+          this.localBotClaimedVersion = -1;
+          this.localBotCalls = 0;
           this.clearWindowTimer();
           this.syncAllConnections();
           return { ok: true, version: this.record.info.version };
@@ -231,9 +237,19 @@ export class RoomActor {
     return this.enqueue(async () => {
       if (this.disposed) return { ok: false, code: "BAD_REQUEST", reason: "room_not_found" };
 
-      // 1. 幂等预检查必须在跑引擎之前（避免回程丢包重试被新状态误拒）
-      const replay = await this.store.findIdempotentAction(this.roomId, req.idempotencyKey);
-      if (replay) return { ok: true, version: replay.version, idempotent: true };
+      // 1. 幂等预检查：先查热内存缓存（0ms）；仅当版本落后（可能是重连/重启后重放）才回源查 DB，
+      //    正常首提直达 commitAction（由 DB 唯一约束兜底），直接省掉每步 1 趟跨网 DB RTT。
+      const cachedVersion = this.idempotencyCache.get(req.idempotencyKey);
+      if (cachedVersion !== undefined) {
+        return { ok: true, version: cachedVersion, idempotent: true };
+      }
+      if (this.record.state.version !== req.expectedVersion) {
+        const replay = await this.store.findIdempotentAction(this.roomId, req.idempotencyKey);
+        if (replay) {
+          this.rememberIdempotency(req.idempotencyKey, replay.version);
+          return { ok: true, version: replay.version, idempotent: true };
+        }
+      }
 
       // 2. 座位认定：由服务端权威认定，绝不信任客户端传来的 seat
       let seat: number;
@@ -287,8 +303,11 @@ export class RoomActor {
       }
 
       if (committed.idempotent) {
+        this.rememberIdempotency(req.idempotencyKey, committed.version);
         return { ok: true, version: committed.version, idempotent: true };
       }
+
+      this.rememberIdempotency(req.idempotencyKey, committed.version);
 
       // 7. 更新内存权威状态并按座位精准推送脱敏快照 + 事件
       this.record = {
@@ -308,6 +327,14 @@ export class RoomActor {
 
       return { ok: true, version: committed.version };
     });
+  }
+
+  private rememberIdempotency(key: string, version: number): void {
+    this.idempotencyCache.set(key, version);
+    if (this.idempotencyCache.size > 256) {
+      const oldest = this.idempotencyCache.keys().next().value;
+      if (oldest) this.idempotencyCache.delete(oldest);
+    }
   }
 
   /** 释放定时器与连接引用（停服或空房回收时调用）。 */
@@ -466,7 +493,16 @@ export class RoomActor {
           loadState: async () => (this.disposed ? null : this.record.state),
           isBot: (seat) => Boolean(this.record.members.find((m) => m.seat === seat)?.isBot),
           nameOf,
-          claim: (version) => this.store.claimBotStep(this.roomId, version),
+          claim: async (version) => {
+            // 未配外部 LLM 时直接走内存单实例认领，省去每个 AI 回合 1 趟 Supabase RPC RTT
+            if (!this.botOpts.apiKey && !this.botOpts.askModel) {
+              if (this.localBotClaimedVersion >= version) return null;
+              this.localBotClaimedVersion = version;
+              this.localBotCalls += 1;
+              return this.localBotCalls;
+            }
+            return this.store.claimBotStep(this.roomId, version);
+          },
           commit: async ({ seat, version, action }) => {
             const res = await this.submitAction({
               actorUserId: userOf(seat),

@@ -10,6 +10,7 @@ export interface HandRailProps {
   playableIds: Set<string>;
   pickedIds: string[];
   freshIds?: ReadonlySet<string>;
+  launchingIds?: ReadonlySet<string>;
   multiMode: boolean;
   /** 定色等仅需查看手牌颜色的模式：不压暗手牌，允许横滑但屏蔽出牌点击。 */
   peekOnly?: boolean;
@@ -29,6 +30,7 @@ export function HandRail({
   playableIds,
   pickedIds,
   freshIds,
+  launchingIds,
   multiMode,
   peekOnly = false,
   onCardClick,
@@ -87,6 +89,7 @@ export function HandRail({
             const pickPos = pickedIds.indexOf(card.id);
             const isPicked = pickPos !== -1;
             const isFresh = Boolean(freshIds?.has(card.id));
+            const isLaunching = Boolean(launchingIds?.has(card.id));
             const canClick = peekOnly ? true : playableIds.has(card.id) || isPicked;
             const ratio = n <= 1 ? 0 : (i / (n - 1)) * 2 - 1;
             const tilt = n > 8 ? "0deg" : `${(ratio * maxAngle).toFixed(1)}deg`;
@@ -97,7 +100,7 @@ export function HandRail({
                 key={card.id}
                 as="button"
                 card={card}
-                className={`hand-card${isPicked ? " is-picked" : ""}${isFresh ? " is-new-draw" : ""}`}
+                className={`hand-card${isPicked ? " is-picked" : ""}${isFresh ? " is-new-draw" : ""}${isLaunching ? " is-launching" : ""}`}
                 style={{ "--tilt": tilt, "--lift": lift, "--z": i + 1 } as CSSProperties}
                 disabled={!canClick}
                 ariaPressed={isPicked}

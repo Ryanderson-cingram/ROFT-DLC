@@ -6,6 +6,7 @@ import type { DeepPartial, EngineConfig, RulePack } from "@roft/engine";
 import {
   isClientIdempotencyKey,
   parseClientMessage,
+  projectEventsForSeat,
   PROTOCOL_VERSION,
   serializeMessage,
   type ClientMessage,
@@ -134,7 +135,8 @@ export class GameGateway {
     this.botOpts = opts.bot;
     this.rng = opts.rng;
     this.nowMs = opts.nowMs ?? Date.now;
-    this.corsOrigin = opts.corsOrigin ?? "*";
+    const rawCors = (opts.corsOrigin ?? "*").trim();
+    this.corsOrigin = rawCors === "*" ? "*" : rawCors.replace(/\/+$/, "") || "*";
 
     this.httpServer = createServer((req, res) => {
       void this.handleHttp(req, res).catch((err) => {
@@ -230,6 +232,46 @@ export class GameGateway {
         return;
       }
       writeJson(res, 200, { user }, this.corsOrigin);
+      return;
+    }
+
+    const eventsMatch =
+      req.method === "GET" ? /^\/api\/rooms\/([A-Za-z0-9]{4,12})\/events$/.exec(url.pathname) : null;
+    if (eventsMatch) {
+      const token = bearerToken(req);
+      if (!token) {
+        writeJson(res, 401, { reason: "unauthenticated" }, this.corsOrigin);
+        return;
+      }
+      const user = await this.verifyAuth(token);
+      if (!user) {
+        writeJson(res, 401, { reason: "unauthenticated" }, this.corsOrigin);
+        return;
+      }
+      const record = await this.store.loadRoomByCode(eventsMatch[1].toUpperCase());
+      if (!record) {
+        writeJson(res, 404, { reason: "room_not_found" }, this.corsOrigin);
+        return;
+      }
+      const member = record.members.find((m) => m.userId === user.id);
+      if (!member) {
+        writeJson(res, 403, { reason: "not_a_member" }, this.corsOrigin);
+        return;
+      }
+      const beforeRaw = url.searchParams.get("beforeSeq");
+      const limitRaw = url.searchParams.get("limit");
+      const beforeSeq = beforeRaw && /^\d+$/.test(beforeRaw) ? Number(beforeRaw) : undefined;
+      const limit = limitRaw && /^\d+$/.test(limitRaw) ? Math.max(1, Math.min(50, Number(limitRaw))) : 30;
+      const page = await this.store.loadEventsPage(record.info.id, { beforeSeq, limit });
+      writeJson(
+        res,
+        200,
+        {
+          events: projectEventsForSeat(page.events, member.seat),
+          hasMore: page.hasMore,
+        },
+        this.corsOrigin,
+      );
       return;
     }
 

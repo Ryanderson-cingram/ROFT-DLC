@@ -12,6 +12,7 @@ import {
   type PendingInput,
 } from "@roft/client-core";
 import { UNO_COLORS } from "@roft/design-tokens";
+import { diceReasonLabel, DiceStage } from "./DiceStage";
 
 const DECLARE_FACES: readonly Face[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
@@ -284,13 +285,13 @@ export function BurstOverlay({
         ) : null}
 
         {isDiceStage && rolls ? (
-          <div className="dice-row">
-            {rolls.map((r, i) => (
-              <span key={i} className="die-cube">
-                {r}
-              </span>
-            ))}
-          </div>
+          <DiceStage
+            rollKey={`${snapshot.dice?.rolledAt ?? snapshot.version}-${rolls.join(",")}`}
+            values={rolls}
+            caption={`${diceReasonLabel(snapshot.dice?.reason)} · ${
+              snapshot.dice ? nameOf(snapshot.dice.seat) : ""
+            }`}
+          />
         ) : null}
 
         {leftMs !== null ? (

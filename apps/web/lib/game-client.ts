@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { RulePack } from "@roft/engine";
+import type { ClientEvent } from "@roft/protocol";
 import {
   createBrowserSocketFactory,
   GameStore,
@@ -254,6 +255,26 @@ export async function previewRoomViaGateway(code: string): Promise<{
   const res = await safeFetch(`${httpBase}/api/rooms/${encodeURIComponent(code.toUpperCase())}`);
   if (!res.ok) return null;
   return res.json();
+}
+
+/** 分页拉取更早的房间行动记录（服务端按当前座位脱敏投影）。 */
+export async function fetchOlderRoomEvents(
+  code: string,
+  beforeSeq?: number,
+  limit = 30,
+): Promise<{ events: ClientEvent[]; hasMore: boolean }> {
+  const session = await ensureAuthSession();
+  const { httpBase } = gameServerUrls();
+  const params = new URLSearchParams({ limit: String(limit) });
+  if (typeof beforeSeq === "number") params.set("beforeSeq", String(beforeSeq));
+  const res = await safeFetch(
+    `${httpBase}/api/rooms/${encodeURIComponent(code.toUpperCase())}/events?${params.toString()}`,
+    {
+      headers: { Authorization: `Bearer ${session.token}` },
+    },
+  );
+  if (!res.ok) return { events: [], hasMore: false };
+  return (await res.json()) as { events: ClientEvent[]; hasMore: boolean };
 }
 
 /**
