@@ -392,4 +392,43 @@ describe("GameGateway 长连接集成测试", () => {
     expect(sync.room.code).toBe(created.code);
     expect(sync.members[0].username).toBe("凛");
   });
+
+  it("统一长连接历史分页 room.events.fetch → room.events.page，且停服时自动 flush Write-Behind 队列", async () => {
+    const { gw, store, connectUser, createRoom } = await boot();
+    const created = await createRoom("tok-0", { rulePack: "gods" });
+    const [c0, c1, c2] = await Promise.all([connectUser("tok-0"), connectUser("tok-1"), connectUser("tok-2")]);
+    for (const c of [c0, c1, c2]) {
+      const reqId = rid();
+      c.send({ type: "room.join", reqId, roomCode: created.code });
+      await c.waitFor((m) => m.type === "room.sync" && m.reqId === reqId);
+    }
+
+    c0.send({
+      type: "room.action",
+      reqId: rid(),
+      idempotencyKey: ikey(),
+      expectedVersion: 2,
+      action: { type: "startGame", seat: 0 },
+    });
+    const u0 = await c0.waitFor<Extract<ServerMessage, { type: "room.update" }>>((m) => m.type === "room.update");
+    expect(u0.events.length).toBeGreaterThan(2);
+
+    // 经统一 WS 协议分页拉取前 2 条事件
+    const tailSeq = u0.events.at(-1)!.seq;
+    const fetchReq = rid();
+    c0.send({ type: "room.events.fetch", reqId: fetchReq, beforeSeq: tailSeq, limit: 2 });
+    const page = await c0.waitFor<Extract<ServerMessage, { type: "room.events.page" }>>(
+      (m) => m.type === "room.events.page" && m.reqId === fetchReq,
+    );
+    expect(page.roomId).toBe(created.roomId);
+    expect(page.events).toHaveLength(2);
+    expect(page.events[0].seq).toBeLessThan(page.events[1].seq);
+    expect(page.events[1].seq).toBeLessThan(tailSeq);
+
+    // 优雅停服自动 flush Write-Behind 队列，确保存储层状态已完整落盘
+    await gw.close();
+    const persisted = await store.loadRoomById(created.roomId);
+    expect(persisted?.info.version).toBe(u0.version);
+    expect(persisted?.info.status).toBe("playing");
+  });
 });

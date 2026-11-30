@@ -69,6 +69,7 @@ export type ClientMessage =
       action: Action;
     }
   | ({ type: "room.meta"; reqId: string } & RoomMetaOp)
+  | { type: "room.events.fetch"; reqId: string; beforeSeq?: number; limit?: number }
   | { type: "ping"; ts: number };
 
 // ────────────────────────────────────── Server → Client
@@ -99,6 +100,13 @@ export type ServerMessage =
       version: number;
       snapshot: ClientSnapshot;
       events: ClientEvent[];
+    }
+  | {
+      type: "room.events.page";
+      reqId: string;
+      roomId: string;
+      events: ClientEvent[];
+      hasMore: boolean;
     }
   | { type: "room.members"; roomId: string; room: RoomInfo; members: RoomMember[] }
   | { type: "room.presence"; roomId: string; onlineUserIds: string[] }

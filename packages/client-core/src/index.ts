@@ -3,7 +3,7 @@ export { createBrowserSocketFactory } from "./transport/browser.ts";
 export { createWechatSocketFactory } from "./transport/wechat.ts";
 export type { WechatConnectSocket, WechatSocketTask } from "./transport/wechat.ts";
 export { GameTransport, newIdempotencyKey } from "./transport/ws-client.ts";
-export type { ActionSendResult, MetaSendResult } from "./transport/ws-client.ts";
+export type { ActionSendResult, EventsPageResult, MetaSendResult } from "./transport/ws-client.ts";
 export type {
   ConnectionState,
   SocketFactory,
@@ -28,11 +28,15 @@ export {
 export type { IntentResolution } from "./store/pending.ts";
 export type { ChannelError, GameStoreState, PendingInput } from "./store/types.ts";
 
-// Motion Cues
+// Motion Cues & Presentation Sequencer
 export { CUE_DURATIONS, planEventCues } from "./motion/event-cues.ts";
 export type { EventCue } from "./motion/event-cues.ts";
+export { inFlightPlayCardIds, selectPresentationFrame } from "./motion/cue-sequencer.ts";
+export type { AmbientEffectCue, BannerCue, PresentationFrame, SpotlightCue } from "./motion/cue-sequencer.ts";
 
 // View-Model
+export { DEFAULT_DICE_SIDES, diceCaption, diceLabel, diceSidesOf } from "./view-model/dice.ts";
+export type { DiceMetaLike } from "./view-model/dice.ts";
 export {
   asColor,
   cardColorClass,

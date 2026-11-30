@@ -7,14 +7,17 @@ import {
   buildLogLines,
   buttonLabel,
   costActionsOf,
+  diceCaption,
   dockSlots,
   globalPicks,
   handOverContextOf,
   handPickActionsOf,
+  inFlightPlayCardIds,
   isAssaultPlay,
   isSkillBoostPlay,
   playableIds,
   sayFor,
+  selectPresentationFrame,
   skillById,
   sortHand,
   type ChannelError,
@@ -24,7 +27,7 @@ import {
 } from "@roft/client-core";
 import { ARENA_ORBIT_SVG_URI, skillArtBackgroundStyle, skillVisualOf, UNO_COLORS } from "@roft/design-tokens";
 import { BurstOverlay } from "./BurstOverlay";
-import { diceReasonLabel, DiceStage } from "./DiceStage";
+import { DiceStage } from "./DiceStage";
 import { DraftModal } from "./DraftModal";
 import { EnvBackdrop } from "./EnvBackdrop";
 import { HandRail } from "./HandRail";
@@ -48,6 +51,7 @@ export interface ArenaViewProps {
   loadingMoreLogs?: boolean;
   onLoadOlderLogs?: () => void;
   pending: PendingInput | null;
+  inFlightAction?: Action | null;
   cues: EventCue[];
   handDelta?: HandDelta;
   error: ChannelError | null;
@@ -80,6 +84,7 @@ export function ArenaView({
   loadingMoreLogs = false,
   onLoadOlderLogs,
   pending,
+  inFlightAction = null,
   cues,
   handDelta,
   error,
@@ -103,20 +108,16 @@ export function ArenaView({
   const [logLimit, setLogLimit] = useState(10);
   const [reversing, setReversing] = useState(false);
   const [freshCardIds, setFreshCardIds] = useState<Set<string>>(() => new Set());
-  const [launchingIds, setLaunchingIds] = useState<Set<string>>(() => new Set());
   const [slamDir, setSlamDir] = useState<SlamDirection>("self");
   const [drawFly, setDrawFly] = useState<{ key: string; dir: SeatPlacement } | null>(null);
   const [shaking, setShaking] = useState(false);
-  const [activeBanner, setActiveBanner] = useState<EventCue | null>(null);
-  const [activeDiceCue, setActiveDiceCue] = useState<Extract<EventCue, { kind: "dice_roll" }> | null>(null);
+  const [localAckedIds, setLocalAckedIds] = useState<Set<string>>(() => new Set());
   const prevDirRef = useRef(snapshot.direction);
-  const seenCuesRef = useRef<Set<string>>(new Set());
-  const ackTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
+  const seenAmbientRef = useRef<Set<string>>(new Set());
+  const ambientTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const onAckCueRef = useRef(onAckCue);
   onAckCueRef.current = onAckCue;
   const freshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const bannerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const diceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -143,14 +144,10 @@ export function ArenaView({
   const sortedHand = useMemo(() => sortHand(snapshot.yourHand), [snapshot.yourHand]);
   const slots = useMemo(() => dockSlots(snapshot, nameOf), [snapshot, nameOf]);
   const auras = useMemo(() => globalPicks(snapshot), [snapshot]);
-  const allLogs = useMemo(() => buildLogLines(events, nameOf).reverse(), [events, nameOf]);
+  const launchingIds = useMemo(() => inFlightPlayCardIds(inFlightAction), [inFlightAction]);
+  const allLogs = useMemo(() => buildLogLines(events, nameOf), [events, nameOf]);
   const visibleLogs = useMemo(() => allLogs.slice(0, logLimit), [allLogs, logLimit]);
   const hasMoreLogs = logLimit < allLogs.length || hasMoreLogsOnServer;
-
-  // 状态推进、报错或打开客户端选色/洗牌模态时清除乐观飞出态
-  useEffect(() => {
-    setLaunchingIds((prev) => (prev.size > 0 ? new Set() : prev));
-  }, [snapshot.version, error, pending]);
 
   // 每次打开记录弹窗优先呈现最近 10 条；按 Escape 可关闭
   useEffect(() => {
@@ -211,16 +208,84 @@ export function ArenaView({
     }, 440);
   }, [handDelta]);
 
-  // 消费跨端 EventCue 队列：驱动分方向飞牌、对手摸牌飞背、技能/UNO/状态非阻塞演出与桌震
+  // 裁剪已从父队列移除的本地 ack 记录，防止集合无限增长
   useEffect(() => {
-    if (cues.length === 0) return;
+    setLocalAckedIds((prev) => {
+      if (prev.size === 0) return prev;
+      const liveIds = new Set(cues.map((c) => c.id));
+      let changed = false;
+      const next = new Set<string>();
+      for (const id of prev) {
+        if (liveIds.has(id)) next.add(id);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [cues]);
 
-    for (const cue of cues) {
-      if (seenCuesRef.current.has(cue.id)) continue;
-      seenCuesRef.current.add(cue.id);
-      if (seenCuesRef.current.size > 160) {
-        const first = seenCuesRef.current.values().next().value;
-        if (first) seenCuesRef.current.delete(first);
+  const acknowledgeCue = (cueId: string) => {
+    setLocalAckedIds((prev) => {
+      if (prev.has(cueId)) return prev;
+      const next = new Set(prev);
+      next.add(cueId);
+      return next;
+    });
+    onAckCueRef.current?.(cueId);
+  };
+
+  const pendingCues = useMemo(
+    () => cues.filter((c) => !localAckedIds.has(c.id)),
+    [cues, localAckedIds],
+  );
+
+  // 严格按 `@roft/client-core::selectPresentationFrame` 串行演出调度器驱动舞台与横幅，零互相覆盖
+  const frame = useMemo(
+    () => selectPresentationFrame(pendingCues, snapshot),
+    [pendingCues, snapshot],
+  );
+
+  // 自动消费已被交互式窗口（如本人的 diceTakeover）承接的冗余 Cue
+  useEffect(() => {
+    for (const id of frame.supersededIds) {
+      acknowledgeCue(id);
+    }
+  }, [frame.supersededIds]);
+
+  // 严格 FIFO 消费中心阻断演出队头（1/2 颗掷骰、技能亮牌、全员洗牌），播完自动推进下一条
+  useEffect(() => {
+    const spotlight = frame.spotlight;
+    if (!spotlight) return;
+    const t = setTimeout(() => {
+      acknowledgeCue(spotlight.id);
+    }, Math.max(120, spotlight.durationMs));
+    return () => clearTimeout(t);
+  }, [frame.spotlight?.id, frame.spotlight?.durationMs]);
+
+  // 严格 FIFO 消费非阻断横幅队头（UNO 爆字 / 技能发动 / 状态变更）
+  useEffect(() => {
+    const banner = frame.banner;
+    if (!banner) return;
+    if (banner.kind === "uno_alert") {
+      setShaking(true);
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      shakeTimerRef.current = setTimeout(() => setShaking(false), 280);
+    }
+    const t = setTimeout(() => {
+      acknowledgeCue(banner.id);
+    }, Math.max(120, banner.durationMs));
+    return () => clearTimeout(t);
+  }, [frame.banner?.id, frame.banner?.durationMs]);
+
+  // 即时环境通道（飞牌方向 / 摸牌入位 / 对手摸牌飞背 / 惩罚桌震）不阻塞中心舞台
+  useEffect(() => {
+    if (frame.ambient.length === 0) return;
+
+    for (const cue of frame.ambient) {
+      if (seenAmbientRef.current.has(cue.id)) continue;
+      seenAmbientRef.current.add(cue.id);
+      if (seenAmbientRef.current.size > 160) {
+        const first = seenAmbientRef.current.values().next().value;
+        if (first) seenAmbientRef.current.delete(first);
       }
 
       if (cue.kind === "card_play") {
@@ -241,61 +306,26 @@ export function ArenaView({
             flyTimerRef.current = setTimeout(() => setDrawFly(null), 360);
           }
         }
-      } else if (cue.kind === "dice_roll") {
-        // 自己正在处理 diceTakeover 窗口时由 BurstOverlay 承接，其余全场景（血棘/伤逝/司夜/强袭/他人重掷）由桌心演出
-        const ownTakeover =
-          snapshot.activeWindow?.type === "diceTakeover" &&
-          snapshot.activeWindow.actors.includes(snapshot.youSeat);
-        if (!ownTakeover && cue.values.length > 0) {
-          setActiveDiceCue(cue);
-          if (diceTimerRef.current) clearTimeout(diceTimerRef.current);
-          diceTimerRef.current = setTimeout(
-            () => setActiveDiceCue((cur) => (cur?.id === cue.id ? null : cur)),
-            1550,
-          );
-        }
       } else if (cue.kind === "punish_pulse") {
         setShaking(true);
         if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
         shakeTimerRef.current = setTimeout(() => setShaking(false), 280);
-      } else if (
-        cue.kind === "skill_reveal" ||
-        cue.kind === "skill_activate" ||
-        cue.kind === "uno_alert" ||
-        cue.kind === "status_change" ||
-        cue.kind === "hands_shuffle"
-      ) {
-        setActiveBanner(cue);
-        if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-        bannerTimerRef.current = setTimeout(
-          () => setActiveBanner((cur) => (cur?.id === cue.id ? null : cur)),
-          Math.max(cue.durationMs + 420, 950),
-        );
-        if (cue.kind === "uno_alert") {
-          setShaking(true);
-          if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
-          shakeTimerRef.current = setTimeout(() => setShaking(false), 280);
-        }
       }
 
-      if (onAckCueRef.current) {
-        const t = setTimeout(() => {
-          ackTimersRef.current.delete(t);
-          onAckCueRef.current?.(cue.id);
-        }, Math.max(120, cue.durationMs));
-        ackTimersRef.current.add(t);
-      }
+      const t = setTimeout(() => {
+        ambientTimersRef.current.delete(t);
+        acknowledgeCue(cue.id);
+      }, Math.max(120, cue.durationMs));
+      ambientTimersRef.current.add(t);
     }
-  }, [cues, seatDirectionMap, snapshot.youSeat]);
+  }, [frame.ambient, seatDirectionMap, snapshot.youSeat]);
 
   useEffect(() => {
-    const ackTimers = ackTimersRef.current;
+    const ambientTimers = ambientTimersRef.current;
     return () => {
-      for (const t of ackTimers) clearTimeout(t);
-      ackTimers.clear();
+      for (const t of ambientTimers) clearTimeout(t);
+      ambientTimers.clear();
       if (freshTimerRef.current) clearTimeout(freshTimerRef.current);
-      if (bannerTimerRef.current) clearTimeout(bannerTimerRef.current);
-      if (diceTimerRef.current) clearTimeout(diceTimerRef.current);
       if (flyTimerRef.current) clearTimeout(flyTimerRef.current);
       if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
     };
@@ -349,24 +379,6 @@ export function ArenaView({
     );
   }, [snapshot, selectedCard]);
 
-  const playWithFeedback = (
-    cards: Card[],
-    opts?: { mode?: ShuffleChoice; modifiers?: SkillBehavior[] },
-  ) => {
-    // 非无色/洗牌直接飞牌：先给瞬时上浮反馈，避免等待跨网回包时的滞涩感
-    const needsModal =
-      cards.length === 4 ||
-      (cards.length === 1 && (cards[0].color === null || (cards[0].face === "shuffle" && !opts?.mode)));
-    if (!needsModal && cards.length > 0) {
-      setLaunchingIds(new Set(cards.map((c) => c.id)));
-    }
-    if (opts) {
-      onPlayCards(cards, opts);
-    } else {
-      onPlayCards(cards);
-    }
-  };
-
   const handleCardClick = (card: Card) => {
     if (isMultiPending) {
       onTogglePendingCard(card.id);
@@ -375,15 +387,15 @@ export function ArenaView({
     if (selectedCardId === card.id) {
       setSelectedCardId(null);
       if (selectedPlayVariants.normal) {
-        playWithFeedback([card]);
+        onPlayCards([card]);
       } else if (selectedPlayVariants.boost) {
-        playWithFeedback([card], { modifiers: ["card_value_boost"] });
+        onPlayCards([card], { modifiers: ["card_value_boost"] });
       } else if (selectedPlayVariants.assault) {
-        playWithFeedback([card], { modifiers: ["assault_dice"] });
+        onPlayCards([card], { modifiers: ["assault_dice"] });
       } else if (selectedRespondAction) {
         onDispatch(selectedRespondAction);
       } else {
-        playWithFeedback([card]);
+        onPlayCards([card]);
       }
       return;
     }
@@ -649,7 +661,7 @@ export function ArenaView({
                   className="btn btn--gold btn--cta"
                   onClick={() => {
                     setSelectedCardId(null);
-                    playWithFeedback([selectedCard]);
+                    onPlayCards([selectedCard]);
                   }}
                 >
                   {isPenaltyStage ? "叠加此牌!" : "出牌"}
@@ -661,7 +673,7 @@ export function ArenaView({
                   className="btn btn--danger btn--cta-sub"
                   onClick={() => {
                     setSelectedCardId(null);
-                    playWithFeedback([selectedCard], { modifiers: ["assault_dice"] });
+                    onPlayCards([selectedCard], { modifiers: ["assault_dice"] });
                   }}
                 >
                   强袭掷骰打
@@ -673,7 +685,7 @@ export function ArenaView({
                   className="btn btn--indigo btn--cta-sub"
                   onClick={() => {
                     setSelectedCardId(null);
-                    playWithFeedback([selectedCard], { modifiers: ["card_value_boost"] });
+                    onPlayCards([selectedCard], { modifiers: ["card_value_boost"] });
                   }}
                 >
                   升 1 点打出
@@ -870,30 +882,23 @@ export function ArenaView({
         </div>
       ) : null}
 
-      {activeBanner || activeDiceCue ? (
+      {frame.spotlight || frame.banner ? (
         <div className="cue-stage" data-testid="cue-stage" aria-live="polite">
-          {activeDiceCue ? (
+          {frame.spotlight?.kind === "dice_roll" ? (
             <DiceStage
-              rollKey={activeDiceCue.id}
-              values={activeDiceCue.values}
-              caption={`${diceReasonLabel(activeDiceCue.reason)} · ${nameOf(activeDiceCue.seat)}`}
+              rollKey={frame.spotlight.id}
+              values={frame.spotlight.values}
+              sides={frame.spotlight.sides}
+              caption={diceCaption(frame.spotlight, nameOf)}
             />
-          ) : null}
-          {activeBanner?.kind === "uno_alert" ? (
-            <div key={activeBanner.id} className="cue-uno-burst">
-              {activeBanner.variant === "called"
-                ? `${nameOf(activeBanner.seat)} UNO!`
-                : activeBanner.variant === "caught"
-                  ? `抓到 ${activeBanner.target !== undefined ? nameOf(activeBanner.target) : ""} 漏喊!`
-                  : `${nameOf(activeBanner.seat)} 误喊罚牌!`}
-            </div>
-          ) : activeBanner?.kind === "skill_reveal" || activeBanner?.kind === "skill_activate" ? (
+          ) : frame.spotlight?.kind === "skill_reveal" ? (
             (() => {
-              const def = skillById(activeBanner.skillId);
-              const vis = skillVisualOf(activeBanner.skillId);
-              const art = skillArtBackgroundStyle(activeBanner.skillId, "avatar");
+              const cue = frame.spotlight;
+              const def = skillById(cue.skillId);
+              const vis = skillVisualOf(cue.skillId);
+              const art = skillArtBackgroundStyle(cue.skillId, "avatar");
               return (
-                <div key={activeBanner.id} className="cue-banner">
+                <div key={cue.id} className="cue-banner">
                   <span
                     className="cue-banner-avatar"
                     style={
@@ -907,22 +912,55 @@ export function ArenaView({
                   </span>
                   <div className="cue-banner-body">
                     <strong>{def?.name ?? "技能"}</strong>
-                    <span>
-                      {nameOf(activeBanner.seat)} ·{" "}
-                      {activeBanner.kind === "skill_reveal" ? "亮出技能" : "发动技能"}
-                    </span>
+                    <span>{nameOf(cue.seat)} · 亮出技能</span>
                   </div>
                 </div>
               );
             })()
-          ) : activeBanner?.kind === "status_change" ? (
-            <div key={activeBanner.id} className="cue-status-pop">
-              {nameOf(activeBanner.seat)}{" "}
-              {activeBanner.action === "grant" ? `获得「${activeBanner.status}」` : `解除「${activeBanner.status}」`}
+          ) : frame.spotlight?.kind === "hands_shuffle" ? (
+            <div key={frame.spotlight.id} className="cue-shuffle-ring">
+              ✦ {nameOf(frame.spotlight.seat)} 发动全员洗牌!
             </div>
-          ) : activeBanner?.kind === "hands_shuffle" ? (
-            <div key={activeBanner.id} className="cue-shuffle-ring">
-              ✦ {nameOf(activeBanner.seat)} 发动全员洗牌!
+          ) : null}
+
+          {frame.banner?.kind === "uno_alert" ? (
+            <div key={frame.banner.id} className="cue-uno-burst">
+              {frame.banner.variant === "called"
+                ? `${nameOf(frame.banner.seat)} UNO!`
+                : frame.banner.variant === "caught"
+                  ? `抓到 ${frame.banner.target !== undefined ? nameOf(frame.banner.target) : ""} 漏喊!`
+                  : `${nameOf(frame.banner.seat)} 误喊罚牌!`}
+            </div>
+          ) : frame.banner?.kind === "skill_activate" ? (
+            (() => {
+              const cue = frame.banner;
+              const def = skillById(cue.skillId);
+              const vis = skillVisualOf(cue.skillId);
+              const art = skillArtBackgroundStyle(cue.skillId, "avatar");
+              return (
+                <div key={cue.id} className="cue-banner">
+                  <span
+                    className="cue-banner-avatar"
+                    style={
+                      art ?? {
+                        background: `linear-gradient(150deg, ${vis.bgFrom}, ${vis.bgTo})`,
+                      }
+                    }
+                    aria-hidden="true"
+                  >
+                    {!art ? vis.emblem : null}
+                  </span>
+                  <div className="cue-banner-body">
+                    <strong>{def?.name ?? "技能"}</strong>
+                    <span>{nameOf(cue.seat)} · 发动技能</span>
+                  </div>
+                </div>
+              );
+            })()
+          ) : frame.banner?.kind === "status_change" ? (
+            <div key={frame.banner.id} className="cue-status-pop">
+              {nameOf(frame.banner.seat)}{" "}
+              {frame.banner.action === "grant" ? `获得「${frame.banner.status}」` : `解除「${frame.banner.status}」`}
             </div>
           ) : null}
         </div>

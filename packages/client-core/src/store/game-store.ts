@@ -1,7 +1,7 @@
 import type { Action, Card, Color, Face, ShuffleChoice, SkillBehavior } from "@roft/engine";
 import type { ClientEvent, RoomMetaOp, ServerMessage } from "@roft/protocol";
 import { planEventCues } from "../motion/event-cues.ts";
-import { GameTransport, type ActionSendResult, type MetaSendResult } from "../transport/ws-client.ts";
+import { GameTransport, type ActionSendResult, type EventsPageResult, type MetaSendResult } from "../transport/ws-client.ts";
 import { diffHand, sortHand } from "../view-model/cards.ts";
 import { dockSlots, type DockSlots } from "../view-model/dock-slots.ts";
 import { humanReason } from "../view-model/reasons.ts";
@@ -19,8 +19,8 @@ import {
 } from "./pending.ts";
 import type { GameStoreState } from "./types.ts";
 
-const MAX_EVENTS = 200;
-const MAX_CUES = 48;
+const MAX_EVENTS = 2000;
+const MAX_CUES = 64;
 
 export type StoreListener = () => void;
 
@@ -47,9 +47,12 @@ export class GameStore {
       members: [],
       snapshot: null,
       events: [],
+      hasOlderEvents: false,
+      loadingOlderEvents: false,
       handDelta: { addedIds: [], removedIds: [] },
       cues: [],
       pending: null,
+      inFlightAction: null,
       error: null,
       roomClosedReason: null,
       submitting: false,
@@ -110,8 +113,11 @@ export class GameStore {
         members: [],
         snapshot: null,
         events: [],
+        hasOlderEvents: false,
+        loadingOlderEvents: false,
         cues: [],
         pending: null,
+        inFlightAction: null,
         handDelta: { addedIds: [], removedIds: [] },
       });
     } else {
@@ -206,6 +212,37 @@ export class GameStore {
     if (this.state.pending !== null) this.patch({ pending: null });
   }
 
+  /** 渐进拉取更早的历史事件页（走统一长连接协议 `room.events.fetch`，Web 与小程序共用）。 */
+  async loadOlderEvents(limit = 30): Promise<EventsPageResult | null> {
+    if (!this.state.room || this.state.loadingOlderEvents || !this.state.hasOlderEvents) {
+      return null;
+    }
+    const earliestSeq = this.state.events[0]?.seq;
+    if (earliestSeq === undefined || earliestSeq <= 1) {
+      if (this.state.hasOlderEvents) this.patch({ hasOlderEvents: false });
+      return null;
+    }
+
+    const roomId = this.state.room.id;
+    this.patch({ loadingOlderEvents: true });
+    const res = await this.transport.fetchEventsPage({ beforeSeq: earliestSeq, limit });
+    if (this.state.room?.id !== roomId) return res;
+
+    if (!res.ok) {
+      this.patch({ loadingOlderEvents: false });
+      return res;
+    }
+
+    const merged = mergeEvents(res.events, this.state.events);
+    const nextEarliest = merged[0]?.seq ?? 0;
+    this.patch({
+      events: merged,
+      hasOlderEvents: res.hasMore && res.events.length > 0 && nextEarliest > 1,
+      loadingOlderEvents: false,
+    });
+    return res;
+  }
+
   /** UI 层完成某条动效演出后消费掉对应 Cue。 */
   ackCue(cueId: string): void {
     const next = this.state.cues.filter((c) => c.id !== cueId);
@@ -263,10 +300,17 @@ export class GameStore {
     const snap = this.state.snapshot;
     if (!snap) return { ok: false, code: "NETWORK", reason: "not_in_room" };
 
-    this.patch({ pending: null, error: null, submitting: true });
+    this.patch({ pending: null, error: null, submitting: true, inFlightAction: action });
     const expectedVersion = Math.max(snap.version, this.state.room?.version ?? 0);
     const res = await this.transport.sendAction(expectedVersion, action);
-    this.patch({ submitting: false });
+    const shouldClearInFlight =
+      !res.ok ||
+      res.idempotent === true ||
+      (this.state.snapshot !== null && this.state.snapshot.version >= res.version);
+    this.patch({
+      submitting: false,
+      ...(shouldClearInFlight ? { inFlightAction: null } : {}),
+    });
 
     if (!res.ok) {
       const isSync = res.code === "VERSION_CONFLICT" || res.code === "NETWORK" || res.code === "TIMEOUT";
@@ -294,18 +338,30 @@ export class GameStore {
         return;
 
       case "room.sync": {
+        const sameRoom = this.state.room?.id === msg.room.id;
         const prevHand = this.state.snapshot?.yourHand ?? [];
         const handDelta =
-          this.state.snapshot && this.state.room?.id === msg.room.id
+          this.state.snapshot && sameRoom
             ? diffHand(prevHand, msg.snapshot.yourHand)
             : { addedIds: [], removedIds: [] };
+        const canKeepLoadedHistory =
+          sameRoom &&
+          msg.room.status !== "lobby" &&
+          this.state.events.length > 0 &&
+          msg.recentEvents.length > 0 &&
+          msg.recentEvents[0].seq >= this.state.events[0].seq;
+        const events = mergeEvents(canKeepLoadedHistory ? this.state.events : [], msg.recentEvents);
+        const earliestSeq = events[0]?.seq ?? 0;
         this.patch({
           room: msg.room,
           members: msg.members,
           snapshot: msg.snapshot,
-          events: mergeEvents([], msg.recentEvents),
+          events,
+          hasOlderEvents: earliestSeq > 1,
+          loadingOlderEvents: false,
           handDelta,
           pending: null,
+          inFlightAction: null,
           roomClosedReason: null,
         });
         return;
@@ -317,15 +373,19 @@ export class GameStore {
         const handDelta = diffHand(prevHand, msg.snapshot.yourHand);
         const freshCues = planEventCues(msg.events, msg.snapshot.youSeat);
         const versionChanged = this.state.snapshot?.version !== msg.version;
+        const events = mergeEvents(this.state.events, msg.events);
+        const earliestSeq = events[0]?.seq ?? 0;
         this.patch({
           room: this.state.room
             ? { ...this.state.room, version: msg.version, status: msg.status }
             : this.state.room,
           snapshot: msg.snapshot,
-          events: mergeEvents(this.state.events, msg.events),
+          events,
+          hasOlderEvents: this.state.hasOlderEvents || earliestSeq > 1,
           handDelta,
           cues: freshCues.length ? [...this.state.cues, ...freshCues].slice(-MAX_CUES) : this.state.cues,
           pending: versionChanged ? null : this.state.pending,
+          inFlightAction: versionChanged ? null : this.state.inFlightAction,
         });
         return;
       }
@@ -351,6 +411,7 @@ export class GameStore {
         this.patch({
           roomClosedReason: msg.reason,
           pending: null,
+          inFlightAction: null,
         });
         return;
 

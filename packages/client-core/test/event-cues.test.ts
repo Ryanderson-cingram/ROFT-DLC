@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
+import type { ClientSnapshot } from "@roft/engine";
 import type { ClientEvent } from "@roft/protocol";
-import { planEventCues } from "../src/index.ts";
+import {
+  diceCaption,
+  diceLabel,
+  diceSidesOf,
+  inFlightPlayCardIds,
+  planEventCues,
+  selectPresentationFrame,
+} from "../src/index.ts";
 
 describe("planEventCues（事件驱动动效规划器）", () => {
   it("按事件流产出有序动效 Cue，并只在本人摸牌时附带私有牌面明细", () => {
@@ -69,5 +77,62 @@ describe("planEventCues（事件驱动动效规划器）", () => {
     const dice = cues[1];
     expect(dice.kind === "dice_roll" && dice.blocking).toBe(true);
     expect(dice.kind === "dice_roll" && dice.isTakeover).toBe(false);
+  });
+
+  it("selectPresentationFrame 严格串行调度阻断演出且自动抑制本人 diceTakeover 重复掷骰", () => {
+    const events: ClientEvent[] = [
+      {
+        seq: 20,
+        roomVersion: 8,
+        type: "diceRolled",
+        public: { seat: 0, reason: "assault-multiplier", values: [2, 1], sides: [0, 1, 2], skillId: "diamond-1" },
+      },
+      {
+        seq: 21,
+        roomVersion: 9,
+        type: "diceRolled",
+        public: { seat: 0, reason: "assault-multiplier-takeover", values: [0, 2], sides: [0, 1, 2], skillId: "diamond-1" },
+      },
+      {
+        seq: 22,
+        roomVersion: 9,
+        type: "skillRevealed",
+        public: { seat: 2, skillId: "heart-1" },
+      },
+    ];
+    const cues = planEventCues(events, 0);
+
+    // 1. 本人正处于 v8 的 diceTakeover 交互窗口：v8 起手掷骰被标记 superseded，不与交互舞台重叠
+    const takeoverSnap = {
+      youSeat: 0,
+      version: 8,
+      activeWindow: {
+        id: "w8:diceTakeover",
+        type: "diceTakeover",
+        actors: [0],
+        deadline: "2026-11-30T00:00:30.000Z",
+        defaultChoice: "pass",
+        resume: "play",
+        context: {},
+      },
+      dice: { seat: 0, reason: "assault-multiplier", values: [2, 1], sides: [0, 1, 2], rolledAt: 8 },
+    } as unknown as ClientSnapshot;
+
+    const frameDuringTakeover = selectPresentationFrame([cues[0]], takeoverSnap);
+    expect(frameDuringTakeover.supersededIds).toEqual([cues[0].id]);
+    expect(frameDuringTakeover.spotlight).toBeNull();
+
+    // 2. 非接管态连续 2 条阻断演出：严格 FIFO 仅推出队头，消费后才进入下一条
+    const frame1 = selectPresentationFrame([cues[1], cues[2]], null);
+    expect(frame1.spotlight?.id).toBe(cues[1].id);
+    const frame2 = selectPresentationFrame([cues[2]], null);
+    expect(frame2.spotlight?.id).toBe(cues[2].id);
+
+    // 3. 统一骰子文案与骰面推导
+    expect(diceLabel({ skillId: "diamond-1", reason: "assault-multiplier-takeover" })).toContain("重掷");
+    expect(diceCaption({ seat: 1, reason: "bloodthorn" }, (s) => `玩家${s}`)).toBe("血棘掷骰 · 玩家1");
+    expect(diceSidesOf({ sides: [1, 2, 3, 4] })).toEqual([1, 2, 3, 4]);
+    expect(inFlightPlayCardIds({ type: "playCards", seat: 0, cardIds: ["R5#1"] }).has("R5#1")).toBe(true);
+    expect(inFlightPlayCardIds(null).size).toBe(0);
   });
 });

@@ -126,6 +126,7 @@ export class GameGateway {
   private readonly httpServer: Server;
   private readonly wss: WebSocketServer;
   private readonly actors = new Map<string, RoomActor>();
+  private readonly actorsByCode = new Map<string, RoomActor>();
   private readonly sessions = new Set<SocketSession>();
 
   constructor(opts: GameGatewayOptions) {
@@ -165,10 +166,12 @@ export class GameGateway {
     });
   }
 
-  /** 优雅停服：释放全部房间定时器与连接。 */
+  /** 优雅停服：先冲刷全部房间的 Write-Behind 持久化队列，再释放定时器与连接。 */
   async close(): Promise<void> {
-    for (const actor of this.actors.values()) actor.dispose();
+    const activeActors = [...this.actors.values()];
     this.actors.clear();
+    this.actorsByCode.clear();
+    await Promise.all(activeActors.map((actor) => actor.disposeAsync()));
     for (const session of this.sessions) {
       try {
         session.ws.close(1001, "server_shutdown");
@@ -248,6 +251,20 @@ export class GameGateway {
         writeJson(res, 401, { reason: "unauthenticated" }, this.corsOrigin);
         return;
       }
+      const beforeRaw = url.searchParams.get("beforeSeq");
+      const limitRaw = url.searchParams.get("limit");
+      const beforeSeq = beforeRaw && /^\d+$/.test(beforeRaw) ? Number(beforeRaw) : undefined;
+      const limit = limitRaw && /^\d+$/.test(limitRaw) ? Math.max(1, Math.min(50, Number(limitRaw))) : 30;
+      const hotActor = this.actorsByCode.get(eventsMatch[1].toUpperCase());
+      if (hotActor) {
+        const page = await hotActor.loadEventsPage(user.id, { beforeSeq, limit });
+        if (!page.ok) {
+          writeJson(res, page.reason === "not_a_member" ? 403 : 404, { reason: page.reason }, this.corsOrigin);
+          return;
+        }
+        writeJson(res, 200, { events: page.events, hasMore: page.hasMore }, this.corsOrigin);
+        return;
+      }
       const record = await this.store.loadRoomByCode(eventsMatch[1].toUpperCase());
       if (!record) {
         writeJson(res, 404, { reason: "room_not_found" }, this.corsOrigin);
@@ -258,10 +275,6 @@ export class GameGateway {
         writeJson(res, 403, { reason: "not_a_member" }, this.corsOrigin);
         return;
       }
-      const beforeRaw = url.searchParams.get("beforeSeq");
-      const limitRaw = url.searchParams.get("limit");
-      const beforeSeq = beforeRaw && /^\d+$/.test(beforeRaw) ? Number(beforeRaw) : undefined;
-      const limit = limitRaw && /^\d+$/.test(limitRaw) ? Math.max(1, Math.min(50, Number(limitRaw))) : 30;
       const page = await this.store.loadEventsPage(record.info.id, { beforeSeq, limit });
       writeJson(
         res,
@@ -443,22 +456,25 @@ export class GameGateway {
 
     switch (msg.type) {
       case "room.join": {
-        const record = await this.store.loadRoomByCode(msg.roomCode);
-        if (!record) {
-          sendMsg(session.ws, {
-            type: "error",
-            reqId: msg.reqId,
-            code: "NOT_FOUND",
-            reason: "room_not_found",
-          });
-          return;
+        let actor = this.actorsByCode.get(msg.roomCode);
+        if (!actor) {
+          const record = await this.store.loadRoomByCode(msg.roomCode);
+          if (!record) {
+            sendMsg(session.ws, {
+              type: "error",
+              reqId: msg.reqId,
+              code: "NOT_FOUND",
+              reason: "room_not_found",
+            });
+            return;
+          }
+          actor = this.getOrCreateActor(record);
         }
         // 切换房间前先从旧房解绑连接
-        if (session.roomId && session.roomId !== record.info.id) {
+        if (session.roomId && session.roomId !== actor.roomId) {
           this.actors.get(session.roomId)?.detach(session.id);
           session.roomId = null;
         }
-        const actor = this.getOrCreateActor(record);
         const conn = this.asRoomConn(session);
         const joined = await actor.join(conn, msg.reqId);
         if (session.closed) {
@@ -475,6 +491,49 @@ export class GameGateway {
           return;
         }
         session.roomId = actor.roomId;
+        return;
+      }
+
+      case "room.events.fetch": {
+        if (!session.roomId) {
+          sendMsg(session.ws, {
+            type: "error",
+            reqId: msg.reqId,
+            code: "BAD_REQUEST",
+            reason: "not_in_room",
+          });
+          return;
+        }
+        const actor = this.actors.get(session.roomId);
+        if (!actor) {
+          sendMsg(session.ws, {
+            type: "error",
+            reqId: msg.reqId,
+            code: "NOT_FOUND",
+            reason: "room_not_found",
+          });
+          return;
+        }
+        const page = await actor.loadEventsPage(session.user.id, {
+          beforeSeq: msg.beforeSeq,
+          limit: msg.limit,
+        });
+        if (!page.ok) {
+          sendMsg(session.ws, {
+            type: "error",
+            reqId: msg.reqId,
+            code: page.reason === "not_a_member" ? "FORBIDDEN" : "NOT_FOUND",
+            reason: page.reason,
+          });
+          return;
+        }
+        sendMsg(session.ws, {
+          type: "room.events.page",
+          reqId: msg.reqId,
+          roomId: actor.roomId,
+          events: page.events,
+          hasMore: page.hasMore,
+        });
         return;
       }
 
@@ -606,16 +665,25 @@ export class GameGateway {
       nowMs: this.nowMs,
       onEmpty: (roomId) => {
         const cur = this.actors.get(roomId);
-        if (cur && cur.connectionCount === 0) {
-          cur.dispose();
-          this.actors.delete(roomId);
-        }
+        if (!cur || cur.connectionCount > 0) return;
+        // 空房回收前先冲刷 Write-Behind 队列，冲刷后再次确认无新连接再销毁
+        void cur.flush().then(() => {
+          const latest = this.actors.get(roomId);
+          if (latest === cur && cur.connectionCount === 0 && cur.pendingPersistCount === 0) {
+            cur.dispose();
+            this.actors.delete(roomId);
+            this.actorsByCode.delete(cur.roomCode);
+          }
+        });
       },
       onClosed: (roomId) => {
+        const cur = this.actors.get(roomId);
+        if (cur) this.actorsByCode.delete(cur.roomCode);
         this.actors.delete(roomId);
       },
     });
     this.actors.set(record.info.id, actor);
+    this.actorsByCode.set(actor.roomCode, actor);
     return actor;
   }
 }

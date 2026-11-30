@@ -99,6 +99,28 @@ export function parseClientMessage(raw: string): ClientMessage | null {
       }
     }
 
+    case "room.events.fetch": {
+      if (!isNonEmptyString(parsed.reqId)) return null;
+      if (
+        parsed.beforeSeq !== undefined &&
+        (!Number.isInteger(parsed.beforeSeq) || (parsed.beforeSeq as number) < 1)
+      ) {
+        return null;
+      }
+      if (
+        parsed.limit !== undefined &&
+        (!Number.isInteger(parsed.limit) || (parsed.limit as number) < 1 || (parsed.limit as number) > 50)
+      ) {
+        return null;
+      }
+      return {
+        type: "room.events.fetch",
+        reqId: parsed.reqId,
+        ...(parsed.beforeSeq !== undefined ? { beforeSeq: parsed.beforeSeq as number } : {}),
+        ...(parsed.limit !== undefined ? { limit: parsed.limit as number } : {}),
+      };
+    }
+
     case "ping": {
       if (typeof parsed.ts !== "number" || !Number.isFinite(parsed.ts)) return null;
       return { type: "ping", ts: parsed.ts };

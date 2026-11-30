@@ -205,8 +205,16 @@ function recordDice(action: Action, r: ApplyResult): ApplyResult {
   const { lastDice: stale, ...state } = r.state;
   if (!rolled && !stale) return r;
   if (!rolled) return { ...r, state };
-  const { seat, reason, values, target } = rolled;
-  const lastDice: RolledDice = { seat, reason, values, ...(target === undefined ? {} : { target }), rolledAt: r.state.version };
+  const { seat, reason, values, target, skillId, sides } = rolled;
+  const lastDice: RolledDice = {
+    seat,
+    reason,
+    values,
+    ...(skillId ? { skillId } : {}),
+    ...(Array.isArray(sides) && sides.length > 0 ? { sides } : {}),
+    ...(target === undefined ? {} : { target }),
+    rolledAt: r.state.version,
+  };
   return { ...r, state: { ...state, lastDice } };
 }
 
@@ -355,6 +363,8 @@ export function projectView(state: GameState, seat: number): ClientSnapshot {
   const dice: RolledDice | undefined = top?.windowType === "diceTakeover"
     ? {
         ...top.publicContext,
+        ...(state.lastDice?.skillId ? { skillId: state.lastDice.skillId } : {}),
+        ...(state.lastDice?.sides ? { sides: state.lastDice.sides } : {}),
         ...(state.lastDice?.rolledAt !== undefined ? { rolledAt: state.lastDice.rolledAt } : {}),
       }
     : state.lastDice;

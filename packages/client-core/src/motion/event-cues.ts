@@ -42,10 +42,13 @@ export type EventCue =
   | {
       id: string;
       seq: number;
+      roomVersion: number;
       kind: "dice_roll";
       seat: number;
       values: number[];
       reason: string;
+      skillId?: string;
+      sides?: readonly number[];
       isTakeover: boolean;
       target?: number;
       durationMs: number;
@@ -107,17 +110,17 @@ export type EventCue =
       blocking: true;
     };
 
-/** 默认动效时长基准（毫秒），与 Design A 的 `--motion-*` Token 对齐。 */
+/** 默认动效时长基准（毫秒），作为 Web 与小程序演出队列的单一时长权威源。 */
 export const CUE_DURATIONS = {
   cardPlay: 280,
-  cardDraw: 260,
-  punishPulse: 340,
-  diceRoll: 680,
-  skillReveal: 620,
-  skillActivate: 380,
-  statusChange: 420,
-  unoAlert: 520,
-  handsShuffle: 640,
+  cardDraw: 280,
+  punishPulse: 320,
+  diceRoll: 1450,
+  skillReveal: 1050,
+  skillActivate: 900,
+  statusChange: 950,
+  unoAlert: 1050,
+  handsShuffle: 1050,
   gameOver: 800,
 } as const;
 
@@ -175,13 +178,19 @@ export function planEventCues(events: readonly ClientEvent[], youSeat: number): 
       }
       case "diceRolled": {
         const reason = String(p.reason ?? "");
+        const sides = Array.isArray(p.sides)
+          ? (p.sides as unknown[]).filter((x): x is number => typeof x === "number")
+          : undefined;
         cues.push({
           id,
           seq: ev.seq,
+          roomVersion: ev.roomVersion,
           kind: "dice_roll",
           seat: Number(p.seat ?? 0),
           values: Array.isArray(p.values) ? (p.values as number[]) : [],
           reason,
+          ...(typeof p.skillId === "string" && p.skillId ? { skillId: p.skillId } : {}),
+          ...(sides && sides.length > 0 ? { sides } : {}),
           isTakeover: reason.endsWith("-takeover"),
           ...(typeof p.target === "number" ? { target: p.target } : {}),
           durationMs: CUE_DURATIONS.diceRoll,

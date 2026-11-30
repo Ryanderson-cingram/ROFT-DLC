@@ -258,4 +258,90 @@ describe("GameTransport + GameStore 端到端行为", () => {
     expect(sent).toEqual(['{"type":"ping","ts":1}']);
     expect(received).toBe('{"type":"pong","ts":1}');
   });
+
+  it("统一长连接分页 loadOlderEvents 与单一事实源 inFlightAction 生命周期", async () => {
+    const sockets: MockSocket[] = [];
+    const transport = new GameTransport({
+      url: "wss://example.test/ws",
+      getToken: () => "tok-0",
+      createSocket: () => {
+        const s = new MockSocket();
+        sockets.push(s);
+        return s;
+      },
+      heartbeatIntervalMs: 60_000,
+    });
+    const store = new GameStore(transport);
+    store.connect();
+    sockets[0].emitOpen();
+    await flush();
+    sockets[0].emitServer({ type: "auth.ok", protocolVersion: 1, user: { id: "u0", username: "林" } });
+
+    const game = makeStartedState();
+    const joinP = store.joinRoom("PG12AB");
+    const j = sockets[0].sent.find((m) => m.type === "room.join")!;
+    if (j.type !== "room.join") throw new Error("unreachable");
+    sockets[0].emitServer({
+      type: "room.sync",
+      reqId: j.reqId,
+      room: { id: "r-pg", code: "PG12AB", status: "playing", hostUserId: "u0", rulePack: "gods", version: game.version, hasBots: false },
+      members: [{ seat: 0, userId: "u0", username: "林", ready: true, isBot: false, online: true }],
+      version: game.version,
+      snapshot: projectView(game, 0),
+      recentEvents: [
+        { seq: 11, roomVersion: 5, type: "turnEnded", public: { seat: 0 } },
+        { seq: 12, roomVersion: 6, type: "turnEnded", public: { seat: 1 } },
+      ],
+    });
+    await joinP;
+
+    // 1. 首屏最早 seq = 11 > 1 → hasOlderEvents 为 true；调用 loadOlderEvents 走 room.events.fetch
+    expect(store.getState().hasOlderEvents).toBe(true);
+    const loadP = store.loadOlderEvents(10);
+    expect(store.getState().loadingOlderEvents).toBe(true);
+    const fetchMsg = sockets[0].sent.find((m) => m.type === "room.events.fetch")!;
+    if (fetchMsg.type !== "room.events.fetch") throw new Error("unreachable");
+    expect(fetchMsg.beforeSeq).toBe(11);
+    expect(fetchMsg.limit).toBe(10);
+
+    sockets[0].emitServer({
+      type: "room.events.page",
+      reqId: fetchMsg.reqId,
+      roomId: "r-pg",
+      events: [
+        { seq: 1, roomVersion: 3, type: "gameStarted", public: { handSize: 7 } },
+        { seq: 2, roomVersion: 4, type: "turnEnded", public: { seat: 0 } },
+      ],
+      hasMore: false,
+    });
+    await loadP;
+
+    expect(store.getState().loadingOlderEvents).toBe(false);
+    expect(store.getState().hasOlderEvents).toBe(false);
+    expect(store.getState().events.map((e) => e.seq)).toEqual([1, 2, 11, 12]);
+
+    // 2. 触发需要定色弹窗的无色牌：进入 pending，绝不误设 inFlightAction
+    await store.playCards([{ id: "W#1", color: null, face: "wild" }]);
+    expect(store.getState().pending?.kind).toBe("color");
+    expect(store.getState().inFlightAction).toBeNull();
+
+    // 3. 真正发出动作时写入 inFlightAction，收到新版本 room.update 后自动清空
+    const sendP = store.pickColor("R");
+    expect(store.getState().inFlightAction).toMatchObject({ type: "playCards", cardIds: ["W#1"], chosenColor: "R" });
+    const actMsg = sockets[0].sent.find((m) => m.type === "room.action")!;
+    if (actMsg.type !== "room.action") throw new Error("unreachable");
+    sockets[0].emitServer({
+      type: "room.update",
+      roomId: "r-pg",
+      status: "playing",
+      version: game.version + 1,
+      snapshot: projectView({ ...game, version: game.version + 1 }, 0),
+      events: [{ seq: 13, roomVersion: game.version + 1, type: "turnEnded", public: { seat: 0 } }],
+    });
+    sockets[0].emitServer({ type: "action.ack", reqId: actMsg.reqId, ok: true, version: game.version + 1 });
+    await sendP;
+    expect(store.getState().inFlightAction).toBeNull();
+
+    store.destroy();
+  });
 });

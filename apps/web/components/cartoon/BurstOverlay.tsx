@@ -5,6 +5,7 @@ import type { Action, ClientSnapshot, Color, Face, ShuffleChoice } from "@roft/e
 import {
   buttonLabel,
   COLORS,
+  diceCaption,
   eatLabel,
   sayFor,
   wildColorLockFor,
@@ -12,7 +13,7 @@ import {
   type PendingInput,
 } from "@roft/client-core";
 import { UNO_COLORS } from "@roft/design-tokens";
-import { diceReasonLabel, DiceStage } from "./DiceStage";
+import { DiceStage } from "./DiceStage";
 
 const DECLARE_FACES: readonly Face[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
@@ -284,13 +285,12 @@ export function BurstOverlay({
           </strong>
         ) : null}
 
-        {isDiceStage && rolls ? (
+        {isDiceStage && snapshot.dice && rolls ? (
           <DiceStage
-            rollKey={`${snapshot.dice?.rolledAt ?? snapshot.version}-${rolls.join(",")}`}
+            rollKey={snapshot.dice.rolledAt ?? snapshot.version}
             values={rolls}
-            caption={`${diceReasonLabel(snapshot.dice?.reason)} · ${
-              snapshot.dice ? nameOf(snapshot.dice.seat) : ""
-            }`}
+            sides={snapshot.dice.sides}
+            caption={diceCaption(snapshot.dice, nameOf)}
           />
         ) : null}
 

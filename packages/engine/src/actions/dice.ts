@@ -16,6 +16,11 @@ import type { SkillData } from "../skills/data.ts";
 import type { SkillEffect } from "../skills/types.ts";
 import type { ApplyResult, Board, Ctx, EngineEvent, GameState, ResumeSpec } from "../types.ts";
 
+function isDefaultDiceSides(sides: readonly number[]): boolean {
+  const def = DEFAULT_ENGINE_CONFIG.dice.sides;
+  return sides.length === def.length && sides.every((v, i) => v === def[i]);
+}
+
 /**
  * 公开掷骰：01-R1 骰子（默认三面骰 0/1/2，由 `cfg.dice.sides` 定义），随机只来自注入的 `rng`。
  */
@@ -31,11 +36,19 @@ export function publicRoll(
   const { sides } = cfg.dice;
   const values = Array.from({ length: n }, () => sides[Math.floor(ctx.rng() * sides.length)]);
   const skillId = board.revealed[seat] ? board.skills[seat] : null;
+  const customSides = isDefaultDiceSides(sides) ? undefined : [...sides];
   return {
     values,
     event: {
       type: "diceRolled",
-      public: { seat, reason, values, ...(skillId && { skillId }), ...(target === undefined ? {} : { target }) },
+      public: {
+        seat,
+        reason,
+        values,
+        ...(customSides ? { sides: customSides } : {}),
+        ...(skillId && { skillId }),
+        ...(target === undefined ? {} : { target }),
+      },
     },
   };
 }

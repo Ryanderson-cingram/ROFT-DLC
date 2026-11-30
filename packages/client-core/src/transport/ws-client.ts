@@ -3,6 +3,7 @@ import {
   PROTOCOL_VERSION,
   serializeMessage,
   type ActionAckErrorCode,
+  type ClientEvent,
   type ClientMessage,
   type RoomMetaOp,
   type ServerMessage,
@@ -33,6 +34,10 @@ export type ActionSendResult =
 
 export type MetaSendResult =
   | { ok: true; version?: number }
+  | { ok: false; reason: string };
+
+export type EventsPageResult =
+  | { ok: true; events: ClientEvent[]; hasMore: boolean }
   | { ok: false; reason: string };
 
 interface InFlight {
@@ -193,6 +198,26 @@ export class GameTransport {
       const reply = await this.sendRequest({ type: "room.meta", reqId: this.nextReqId(), ...op });
       if (reply.type === "meta.ack") {
         return reply.ok ? { ok: true, version: reply.version } : { ok: false, reason: reply.reason };
+      }
+      return { ok: false, reason: reply.type === "error" ? reply.reason : "unknown" };
+    } catch (err) {
+      const e = err as { reason?: string };
+      return { ok: false, reason: e.reason ?? "network" };
+    }
+  }
+
+  /** 通过同一长连接分页拉取更早的脱敏房间事件（Web 与小程序共用，零独立 HTTP 鉴权通道）。 */
+  async fetchEventsPage(opts: { beforeSeq?: number; limit?: number } = {}): Promise<EventsPageResult> {
+    if (this.state !== "connected") return { ok: false, reason: "disconnected" };
+    try {
+      const reply = await this.sendRequest({
+        type: "room.events.fetch",
+        reqId: this.nextReqId(),
+        ...(opts.beforeSeq !== undefined ? { beforeSeq: opts.beforeSeq } : {}),
+        ...(opts.limit !== undefined ? { limit: opts.limit } : {}),
+      });
+      if (reply.type === "room.events.page") {
+        return { ok: true, events: reply.events, hasMore: reply.hasMore };
       }
       return { ok: false, reason: reply.type === "error" ? reply.reason : "unknown" };
     } catch (err) {

@@ -5,12 +5,14 @@ import {
   projectEventsForSeat,
   serializeMessage,
   type ActionAckErrorCode,
+  type ClientEvent,
   type RoomMember,
   type RoomMetaOp,
   type ServerMessage,
   type StoredRoomEvent,
 } from "@roft/protocol";
-import type { AuthUser, BotRuntimeOptions, RoomRecord, RoomStore } from "./types.ts";
+import { RoomPersistQueue, type PersistFailure } from "./persist-queue.ts";
+import type { AuthUser, BotRuntimeOptions, CommitActionInput, RoomRecord, RoomStore } from "./types.ts";
 
 export interface RoomConnection {
   readonly id: string;
@@ -22,6 +24,10 @@ export interface RoomActorOptions {
   store: RoomStore;
   record: RoomRecord;
   bot?: BotRuntimeOptions;
+  /** 可选分布式 Bot 步认领器；单实例权威 Actor 下缺省走零网络开销的内存单调认领。 */
+  claimBotStep?: (roomId: string, version: number) => Promise<number | null>;
+  /** 可选持久化队列重试退避配置（测试可注入短退避）。 */
+  persistRetryDelaysMs?: readonly number[];
   rng?: () => number;
   nowMs?: () => number;
   onEmpty?: (roomId: string) => void;
@@ -32,29 +38,41 @@ export type SubmitActionOutcome =
   | { ok: true; version: number; idempotent?: true }
   | { ok: false; code: ActionAckErrorCode; reason: string };
 
+export type EventsPageOutcome =
+  | { ok: true; events: ClientEvent[]; hasMore: boolean }
+  | { ok: false; reason: string };
+
 const csprng = (): number => randomBytes(4).readUInt32BE(0) / 2 ** 32;
 const DEFAULT_MAX_BOT_CALLS = 300;
 const TIMEOUT_LEEWAY_MS = 25;
+const MAX_HOT_EVENTS = 120;
+const MAX_IDEMPOTENCY_CACHE = 256;
 
 /**
- * 单个房间的权威协调器（Room Actor）。
+ * 单个房间的权威协调器（In-Memory Authoritative Room Actor）。
  *
- * 继承并升级原架构的 5 条核心原则：
+ * 遵循卡牌/桌游权威服架构标准：
  * 1. 纯函数引擎：直接调用 `@roft/engine::applyAction` / `projectView`；
  * 2. 隐私隔离：逐座位投影 `ClientSnapshot` 与 `ClientEvent`，永不广播全量 `GameState`；
- * 3. 真相落库：所有变更经 `RoomStore` 串行队列 + CAS 乐观锁 + 幂等键持久化；
- * 4. 服务端权威超时：监听 `topWindow(state).deadline` 自动触发 `claimTimeout`，彻底解决全员掉线卡死；
- * 5. 人机同路径：进程内调用 `@roft/bot::runBotTurn`，通过同一 `submitAction` 管线落库并推送。
+ * 3. 热态权威 + Write-Behind 持久化队列：对局中动作在校验通过后立即广播（0ms DB 阻塞），
+ *    同时经 `RoomPersistQueue` 严格按版本 FIFO 异步落库；终局、成员变更、重开与优雅停服前统一 `flush()` 屏障保证零丢步；
+ * 4. 不可恢复落库异常自动回源重同步（`recoverFromStore`），保障高可用；
+ * 5. 服务端权威超时 + 进程内同路径 AI 驱动（无外部配置特判）。
  */
 export class RoomActor {
   private readonly store: RoomStore;
   private readonly botOpts: BotRuntimeOptions;
+  private readonly externalBotClaimer?: (roomId: string, version: number) => Promise<number | null>;
   private readonly rng: () => number;
   private readonly nowMs: () => number;
   private readonly onEmpty?: (roomId: string) => void;
   private readonly onClosed?: (roomId: string) => void;
+  private readonly persistQueue: RoomPersistQueue;
 
   private record: RoomRecord;
+  private lastEventSeq: number;
+  private persistedSeq: number;
+  private persistedVersion: number;
   private readonly conns = new Map<string, RoomConnection>();
   private readonly idempotencyCache = new Map<string, number>();
   private localBotClaimedVersion = -1;
@@ -69,10 +87,27 @@ export class RoomActor {
     this.store = opts.store;
     this.record = opts.record;
     this.botOpts = opts.bot ?? {};
+    this.externalBotClaimer = opts.claimBotStep;
     this.rng = opts.rng ?? csprng;
     this.nowMs = opts.nowMs ?? Date.now;
     this.onEmpty = opts.onEmpty;
     this.onClosed = opts.onClosed;
+
+    this.lastEventSeq = opts.record.recentEvents.at(-1)?.seq ?? 0;
+    this.persistedSeq = this.lastEventSeq;
+    this.persistedVersion = opts.record.info.version;
+
+    this.persistQueue = new RoomPersistQueue({
+      commit: (job) => this.store.commitAction(job),
+      retryDelaysMs: opts.persistRetryDelaysMs,
+      onCommitted: (_job, res) => {
+        if (res.version > this.persistedVersion) this.persistedVersion = res.version;
+        const tailSeq = res.storedEvents.at(-1)?.seq;
+        if (tailSeq !== undefined && tailSeq > this.persistedSeq) this.persistedSeq = tailSeq;
+      },
+      onUnrecoverableError: (failure) => this.handlePersistFailure(failure),
+    });
+
     this.scheduleWindowTimeout();
   }
 
@@ -86,6 +121,10 @@ export class RoomActor {
 
   get connectionCount(): number {
     return this.conns.size;
+  }
+
+  get pendingPersistCount(): number {
+    return this.persistQueue.pendingCount;
   }
 
   hasUser(userId: string): boolean {
@@ -102,17 +141,40 @@ export class RoomActor {
     return run;
   }
 
-  /** 玩家入座（或重连）并下发全量 `room.sync`。 */
+  /** 刷新屏障：等待当前房间队列与全部 Write-Behind 持久化任务落盘完成。 */
+  async flush(): Promise<boolean> {
+    await this.queue;
+    return this.persistQueue.flush();
+  }
+
+  /** 玩家入座（或热态断线重连）并下发全量 `room.sync`。 */
   join(conn: RoomConnection, reqId?: string): Promise<{ ok: true; seat: number } | { ok: false; reason: string }> {
     return this.enqueue(async () => {
       if (this.disposed) return { ok: false, reason: "room_not_found" };
+
+      // 已在座成员热态重连：直接从权威内存同步，0ms DB 阻塞且绝不被尚未落盘的旧 DB 状态回滚
+      const existing = this.record.members.find((m) => m.userId === conn.user.id);
+      if (existing) {
+        if (!existing.isBot && conn.user.username && existing.username !== conn.user.username) {
+          existing.username = conn.user.username;
+        }
+        this.conns.set(conn.id, conn);
+        this.sendSync(conn, existing.seat, reqId);
+        this.broadcastPresence();
+        this.scheduleWindowTimeout();
+        this.maybeKickBots();
+        return { ok: true, seat: existing.seat };
+      }
+
+      // 新成员入座：先冲刷待写队列确保数据库版本一致，再原子占座
+      await this.persistQueue.flush();
       const joined = await this.store.joinRoom(this.roomId, conn.user);
       if (!joined.ok) return joined;
 
       const memberChanged =
         joined.room.info.version !== this.record.info.version ||
         joined.room.members.length !== this.record.members.length;
-      this.record = joined.room;
+      this.replaceRecordFromStore(joined.room);
       this.conns.set(conn.id, conn);
 
       this.sendSync(conn, joined.seat, reqId);
@@ -145,6 +207,7 @@ export class RoomActor {
   leave(conn: RoomConnection): Promise<{ ok: true } | { ok: false; reason: string }> {
     return this.enqueue(async () => {
       if (this.disposed) return { ok: true };
+      await this.persistQueue.flush();
       const res = await this.store.leaveRoom(this.roomId, conn.user.id);
       if (!res.ok) return res;
 
@@ -157,7 +220,7 @@ export class RoomActor {
       }
 
       if (res.room) {
-        this.record = res.room;
+        this.replaceRecordFromStore(res.room);
         if (this.record.info.status === "lobby") {
           this.syncAllConnections();
         } else {
@@ -176,19 +239,21 @@ export class RoomActor {
   ): Promise<{ ok: true; version?: number } | { ok: false; reason: string }> {
     return this.enqueue(async () => {
       if (this.disposed) return { ok: false, reason: "room_not_found" };
+      await this.persistQueue.flush();
+
       switch (op.op) {
         case "toggleReady": {
           if (this.record.info.status !== "lobby") return { ok: false, reason: "not_in_lobby" };
           const res = await this.store.toggleReady(this.roomId, userId, op.ready);
           if (!res.ok) return res;
-          this.record = res.room;
+          this.replaceRecordFromStore(res.room);
           this.broadcastMembers();
           return { ok: true };
         }
         case "addBot": {
           const res = await this.store.addBot(this.roomId, userId);
           if (!res.ok) return res;
-          this.record = res.room;
+          this.replaceRecordFromStore(res.room);
           this.syncAllConnections();
           return { ok: true, version: this.record.info.version };
         }
@@ -203,7 +268,7 @@ export class RoomActor {
             return { ok: true };
           }
           if (res.room) {
-            this.record = res.room;
+            this.replaceRecordFromStore(res.room);
             this.syncAllConnections();
           }
           return { ok: true, version: this.record.info.version };
@@ -211,7 +276,8 @@ export class RoomActor {
         case "restartGame": {
           const res = await this.store.restartRoom(this.roomId, userId, op.expectedVersion);
           if (!res.ok) return res;
-          this.record = res.room;
+          this.persistQueue.reset();
+          this.replaceRecordFromStore(res.room);
           this.idempotencyCache.clear();
           this.localBotClaimedVersion = -1;
           this.localBotCalls = 0;
@@ -221,6 +287,49 @@ export class RoomActor {
         }
       }
     });
+  }
+
+  /**
+   * 统一分页读取房间历史事件（按调用者座位脱敏投影）：
+   * - 命中热内存窗口直接 0ms 返回；
+   * - 更早历史按水位决定是否需要 flush 后回源存储分页。
+   */
+  async loadEventsPage(
+    userId: string,
+    opts: { beforeSeq?: number; limit?: number } = {},
+  ): Promise<EventsPageOutcome> {
+    if (this.disposed) return { ok: false, reason: "room_not_found" };
+    const member = this.record.members.find((m) => m.userId === userId);
+    if (!member) return { ok: false, reason: "not_a_member" };
+
+    const limit = Math.max(1, Math.min(50, Math.floor(opts.limit ?? 30)));
+    const hot = this.record.recentEvents;
+    const earliestHotSeq = hot[0]?.seq ?? 0;
+
+    if (opts.beforeSeq === undefined) {
+      if (hot.length > limit || earliestHotSeq <= 1) {
+        const hasMore = hot.length > limit;
+        const slice = hot.slice(-limit);
+        return { ok: true, events: projectEventsForSeat(slice, member.seat), hasMore };
+      }
+      await this.persistQueue.flush();
+      const page = await this.store.loadEventsPage(this.roomId, { limit });
+      return { ok: true, events: projectEventsForSeat(page.events, member.seat), hasMore: page.hasMore };
+    }
+
+    const memOlder = hot.filter((e) => e.seq < opts.beforeSeq!);
+    if (memOlder.length > limit || (earliestHotSeq <= 1 && hot.length > 0)) {
+      const hasMore = memOlder.length > limit;
+      const slice = memOlder.slice(-limit);
+      return { ok: true, events: projectEventsForSeat(slice, member.seat), hasMore };
+    }
+
+    // 请求游标严格早于热缓存下界时，目标事件早已持久化，无需阻塞在最新待写动作上
+    if (opts.beforeSeq > this.persistedSeq) {
+      await this.persistQueue.flush();
+    }
+    const page = await this.store.loadEventsPage(this.roomId, { beforeSeq: opts.beforeSeq, limit });
+    return { ok: true, events: projectEventsForSeat(page.events, member.seat), hasMore: page.hasMore };
   }
 
   /**
@@ -237,13 +346,13 @@ export class RoomActor {
     return this.enqueue(async () => {
       if (this.disposed) return { ok: false, code: "BAD_REQUEST", reason: "room_not_found" };
 
-      // 1. 幂等预检查：先查热内存缓存（0ms）；仅当版本落后（可能是重连/重启后重放）才回源查 DB，
-      //    正常首提直达 commitAction（由 DB 唯一约束兜底），直接省掉每步 1 趟跨网 DB RTT。
+      // 1. 幂等检查：先查热内存缓存（0ms）；仅版本落后且缓存未命中（如进程冷重启后的旧重试）才回源查 DB
       const cachedVersion = this.idempotencyCache.get(req.idempotencyKey);
       if (cachedVersion !== undefined) {
         return { ok: true, version: cachedVersion, idempotent: true };
       }
       if (this.record.state.version !== req.expectedVersion) {
+        await this.persistQueue.flush();
         const replay = await this.store.findIdempotentAction(this.roomId, req.idempotencyKey);
         if (replay) {
           this.rememberIdempotency(req.idempotencyKey, replay.version);
@@ -266,7 +375,7 @@ export class RoomActor {
         return { ok: false, code: "FORBIDDEN", reason: "not_the_host" };
       }
 
-      // 4. 乐观锁版本预检查（防旧牌面盲打）
+      // 4. 乐观锁版本校验（防旧牌面盲打）
       if (this.record.state.version !== req.expectedVersion) {
         return { ok: false, code: "VERSION_CONFLICT", reason: "version_conflict" };
       }
@@ -285,8 +394,7 @@ export class RoomActor {
       const newStatus =
         req.action.type === "startGame" ? "playing" : finished ? "finished" : null;
 
-      // 6. 原子落库（CAS + state + events + status + 终局统计）
-      const committed = await this.store.commitAction({
+      const commitInput: CommitActionInput = {
         roomId: this.roomId,
         actorUserId: req.actorUserId,
         expectedVersion: req.expectedVersion,
@@ -295,53 +403,136 @@ export class RoomActor {
         events: result.events,
         newStatus,
         ...(finished ? { finishedResult: result } : {}),
-      });
-      if (!committed.ok) {
-        return committed.conflict
-          ? { ok: false, code: "VERSION_CONFLICT", reason: "version_conflict" }
-          : { ok: false, code: "INTERNAL", reason: committed.reason };
-      }
+      };
 
-      if (committed.idempotent) {
+      // 6a. 终局动作走强一致屏障：先排空历史待写队列，再同步提交终局状态 + 统计/成就
+      if (finished) {
+        const flushed = await this.persistQueue.flush();
+        if (!flushed) {
+          return { ok: false, code: "INTERNAL", reason: "persist_failed" };
+        }
+        const committed = await this.store.commitAction(commitInput);
+        if (!committed.ok) {
+          return committed.conflict
+            ? { ok: false, code: "VERSION_CONFLICT", reason: "version_conflict" }
+            : { ok: false, code: "INTERNAL", reason: committed.reason };
+        }
+        if (committed.idempotent) {
+          this.rememberIdempotency(req.idempotencyKey, committed.version);
+          return { ok: true, version: committed.version, idempotent: true };
+        }
+
         this.rememberIdempotency(req.idempotencyKey, committed.version);
-        return { ok: true, version: committed.version, idempotent: true };
+        const tailSeq = committed.storedEvents.at(-1)?.seq ?? this.lastEventSeq;
+        this.lastEventSeq = Math.max(this.lastEventSeq, tailSeq);
+        this.persistedSeq = this.lastEventSeq;
+        this.persistedVersion = committed.version;
+
+        this.record = {
+          ...this.record,
+          info: {
+            ...this.record.info,
+            version: committed.version,
+            status: committed.status,
+          },
+          state: { ...result.state, version: committed.version },
+          recentEvents: [...this.record.recentEvents, ...committed.storedEvents].slice(-MAX_HOT_EVENTS),
+        };
+
+        this.broadcastUpdate(committed.storedEvents);
+        this.clearWindowTimer();
+        return { ok: true, version: committed.version };
       }
 
-      this.rememberIdempotency(req.idempotencyKey, committed.version);
+      // 6b. 对局热路径：内存权威立刻推进并广播（0ms DB 等待），同步入队 FIFO Write-Behind 持久化
+      const nextVersion = req.expectedVersion + 1;
+      const nextStatus = newStatus ?? this.record.info.status;
+      const storedEvents: StoredRoomEvent[] = result.events.map((ev) => {
+        this.lastEventSeq += 1;
+        return {
+          seq: this.lastEventSeq,
+          roomVersion: nextVersion,
+          type: ev.type,
+          public: ev.public ?? {},
+          ...(ev.private ? { private: ev.private } : {}),
+        };
+      });
 
-      // 7. 更新内存权威状态并按座位精准推送脱敏快照 + 事件
+      this.rememberIdempotency(req.idempotencyKey, nextVersion);
       this.record = {
         ...this.record,
         info: {
           ...this.record.info,
-          version: committed.version,
-          status: committed.status,
+          version: nextVersion,
+          status: nextStatus,
         },
-        state: { ...result.state, version: committed.version },
-        recentEvents: [...this.record.recentEvents, ...committed.storedEvents].slice(-80),
+        state: { ...result.state, version: nextVersion },
+        recentEvents: [...this.record.recentEvents, ...storedEvents].slice(-MAX_HOT_EVENTS),
       };
 
-      this.broadcastUpdate(committed.storedEvents);
+      this.broadcastUpdate(storedEvents);
+      this.persistQueue.enqueue(commitInput);
       this.scheduleWindowTimeout();
       this.maybeKickBots();
 
-      return { ok: true, version: committed.version };
+      return { ok: true, version: nextVersion };
     });
+  }
+
+  /** 立即释放定时器与连接引用（同步版本，用于已确认刷盘后的清理）。 */
+  dispose(): void {
+    this.disposed = true;
+    this.clearWindowTimer();
+    this.conns.clear();
+  }
+
+  /** 优雅释放：先停定时器并等待 Write-Behind 队列全部落盘，再清理连接引用。 */
+  async disposeAsync(): Promise<void> {
+    this.disposed = true;
+    this.clearWindowTimer();
+    await this.flush();
+    this.conns.clear();
+  }
+
+  // ────────────────────────────────────── 内部状态与自愈
+
+  private replaceRecordFromStore(room: RoomRecord): void {
+    this.record = room;
+    this.lastEventSeq = room.recentEvents.at(-1)?.seq ?? 0;
+    this.persistedSeq = this.lastEventSeq;
+    this.persistedVersion = room.info.version;
   }
 
   private rememberIdempotency(key: string, version: number): void {
     this.idempotencyCache.set(key, version);
-    if (this.idempotencyCache.size > 256) {
+    if (this.idempotencyCache.size > MAX_IDEMPOTENCY_CACHE) {
       const oldest = this.idempotencyCache.keys().next().value;
       if (oldest) this.idempotencyCache.delete(oldest);
     }
   }
 
-  /** 释放定时器与连接引用（停服或空房回收时调用）。 */
-  dispose(): void {
-    this.disposed = true;
-    this.clearWindowTimer();
-    this.conns.clear();
+  /** 持久化队列发生不可恢复失败时：回源加载数据库权威真相并全员重同步，杜绝内存与存储分叉。 */
+  private handlePersistFailure(failure: PersistFailure): Promise<void> {
+    console.error(
+      `[RoomActor ${this.roomCode}] unrecoverable persist failure (v${failure.job.expectedVersion} -> ${failure.reason}), resyncing from store`,
+    );
+    return this.enqueue(async () => {
+      if (this.disposed) return;
+      const fresh = await this.store.loadRoomById(this.roomId);
+      if (!fresh) {
+        this.broadcastAll({ type: "room.closed", roomId: this.roomId, reason: "persist_recovery_missing" });
+        this.dispose();
+        this.onClosed?.(this.roomId);
+        return;
+      }
+      this.persistQueue.reset();
+      this.replaceRecordFromStore(fresh);
+      this.idempotencyCache.clear();
+      this.localBotClaimedVersion = -1;
+      this.syncAllConnections();
+      this.scheduleWindowTimeout();
+      this.maybeKickBots();
+    });
   }
 
   // ────────────────────────────────────── 广播与视图投影
@@ -437,7 +628,7 @@ export class RoomActor {
 
   /**
    * 只要栈顶挂着反应窗口，就在服务端按 `deadline` 挂一枚精确超时器。
-   * 到点自动派发 `claimTimeout`，彻底解决旧架构「全员掉线导致窗口永不结算」的缺陷。
+   * 到点自动派发 `claimTimeout`，彻底解决「全员掉线导致窗口永不结算」的缺陷。
    */
   private scheduleWindowTimeout(): void {
     this.clearWindowTimer();
@@ -478,6 +669,16 @@ export class RoomActor {
     void this.runBotsLoop();
   }
 
+  private async claimBotVersion(version: number): Promise<number | null> {
+    if (this.externalBotClaimer) {
+      return this.externalBotClaimer(this.roomId, version);
+    }
+    if (this.localBotClaimedVersion >= version) return null;
+    this.localBotClaimedVersion = version;
+    this.localBotCalls += 1;
+    return this.localBotCalls;
+  }
+
   private async runBotsLoop(): Promise<void> {
     try {
       do {
@@ -493,16 +694,7 @@ export class RoomActor {
           loadState: async () => (this.disposed ? null : this.record.state),
           isBot: (seat) => Boolean(this.record.members.find((m) => m.seat === seat)?.isBot),
           nameOf,
-          claim: async (version) => {
-            // 未配外部 LLM 时直接走内存单实例认领，省去每个 AI 回合 1 趟 Supabase RPC RTT
-            if (!this.botOpts.apiKey && !this.botOpts.askModel) {
-              if (this.localBotClaimedVersion >= version) return null;
-              this.localBotClaimedVersion = version;
-              this.localBotCalls += 1;
-              return this.localBotCalls;
-            }
-            return this.store.claimBotStep(this.roomId, version);
-          },
+          claim: (version) => this.claimBotVersion(version),
           commit: async ({ seat, version, action }) => {
             const res = await this.submitAction({
               actorUserId: userOf(seat),

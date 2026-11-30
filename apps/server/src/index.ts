@@ -6,6 +6,8 @@ import type { AuthUser, AuthVerifier, RoomStore } from "./types.ts";
 
 export { GameGateway } from "./gateway.ts";
 export { composeAuthVerifiers, createGuestTokenIssuer, sanitizeUsername } from "./guest-auth.ts";
+export { RoomPersistQueue } from "./persist-queue.ts";
+export type { PersistFailure, RoomPersistQueueOptions } from "./persist-queue.ts";
 export { RoomActor } from "./room-actor.ts";
 export { MemoryRoomStore } from "./store/memory.ts";
 export { createSupabaseAuthVerifier, SupabaseRoomStore } from "./store/supabase.ts";

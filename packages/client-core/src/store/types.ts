@@ -1,4 +1,4 @@
-import type { Card, ClientSnapshot, ShuffleChoice, SkillBehavior } from "@roft/engine";
+import type { Action, Card, ClientSnapshot, ShuffleChoice, SkillBehavior } from "@roft/engine";
 import type { ClientEvent, RoomInfo, RoomMember } from "@roft/protocol";
 import type { EventCue } from "../motion/event-cues.ts";
 import type { ConnectionState } from "../transport/types.ts";
@@ -41,13 +41,19 @@ export interface GameStoreState {
   room: RoomInfo | null;
   members: RoomMember[];
   snapshot: ClientSnapshot | null;
-  /** 房间事件流（按 seq 升序去重，最多保留最近 200 条）。 */
+  /** 房间事件流（按 seq 升序去重，支持沿 `loadOlderEvents` 向前渐进加载）。 */
   events: ClientEvent[];
+  /** 服务端是否还存在更早的历史事件可供渐进加载。 */
+  hasOlderEvents: boolean;
+  /** 是否正在通过长连接拉取更早的历史事件页。 */
+  loadingOlderEvents: boolean;
   /** 上一帧相比前帧的手牌增删 id（用于手牌入场/离场动效）。 */
   handDelta: HandDelta;
-  /** 待消费的动效演出队列（UI 层按需播放并调用 `ackCue` 消费）。 */
+  /** 待消费的动效演出队列（UI 层按 `selectPresentationFrame` 串行播放并调用 `ackCue` 消费）。 */
   cues: EventCue[];
   pending: PendingInput | null;
+  /** 已通过输入校验、正在飞向服务端的在途动作（乐观反馈唯一真相源，UI 零规则重复）。 */
+  inFlightAction: Action | null;
   error: ChannelError | null;
   roomClosedReason: string | null;
   submitting: boolean;

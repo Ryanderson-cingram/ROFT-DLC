@@ -208,6 +208,10 @@ export interface RolledDice {
   seat: number;
   reason: string;
   values: number[];
+  /** 触发本次掷骰的已亮出技能 id（供客户端统一取名，无需在 UI 硬编码前缀映射）。 */
+  skillId?: string;
+  /** 本次掷骰使用的骰面集合（来自 `EngineConfig.dice.sides`，默认 `[0, 1, 2]`）。 */
+  sides?: readonly number[];
   target?: number;
   /**
    * 这一掷落地那一批的版本号（`recordDice` 盖的戳）。UI 拿它当重播动画的 key：

@@ -1,37 +1,29 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
-
-const DICE_SIDES = [0, 1, 2] as const;
-
-/** 将引擎 `diceRolled.reason` 映射为易懂的中文技能标题。 */
-export function diceReasonLabel(reason?: string): string {
-  if (!reason) return "掷骰";
-  if (reason.startsWith("bloodthorn")) return "血棘掷骰";
-  if (reason.startsWith("assault")) return "强袭掷骰";
-  if (reason.startsWith("damnation")) return "伤逝掷骰";
-  if (reason.startsWith("nightlord")) return "司夜掷骰";
-  return "掷骰";
-}
+import { diceSidesOf } from "@roft/client-core";
 
 export interface DiceStageProps {
-  /** 每次掷骰 / 重掷唯一键，变更即重新播放完整翻滚动画。 */
+  /** 每次掷骰 / 重掷的单调唯一键（由服务端 `rolledAt` 或 `cue.id` 提供），变更即重新播放完整翻滚动画。 */
   rollKey: string | number;
   /** 1 颗或 2 颗（或更多）骰子的最终权威点数。 */
   values: readonly number[];
-  /** 顶部说明，如「血棘掷骰 · 阿凛」。 */
+  /** 骰面定义（来自引擎 `EngineConfig.dice.sides`，缺省回退 `@roft/client-core` 统一定值）。 */
+  sides?: readonly number[];
+  /** 顶部说明，如「血棘掷骰 · 阿凛」（由 `@roft/client-core::diceCaption` 统一生成）。 */
   caption?: string;
 }
 
 /**
- * 通用 1～N 颗 3D 翻滚骰子舞台：
- * - 每次 `rollKey` 变更先执行 ~380ms 的多颗交错翻滚 + 跳字演出；
+ * 纯展示 1～N 颗 3D 翻滚骰子舞台（零领域文案硬编码）：
+ * - 每次 `rollKey` 变更先执行 380ms 的多颗交错翻滚 + 跳字演出；
  * - 落地瞬间定格服务端权威点数并点亮金光；
- * - 适用于血棘、伤逝、司夜、强袭（含多次重掷）全部掷骰场景。
+ * - 统一承载血棘、伤逝、司夜、强袭（含多次重掷）全部掷骰场景。
  */
-export function DiceStage({ rollKey, values, caption }: DiceStageProps) {
+export function DiceStage({ rollKey, values, sides, caption }: DiceStageProps) {
   const [rolling, setRolling] = useState(true);
   const [tick, setTick] = useState(0);
+  const facePool = diceSidesOf({ sides });
 
   useEffect(() => {
     setRolling(true);
@@ -56,7 +48,7 @@ export function DiceStage({ rollKey, values, caption }: DiceStageProps) {
       {caption ? <div className="dice-caption">{caption}</div> : null}
       <div className="dice-row">
         {values.map((val, idx) => {
-          const shown = rolling ? DICE_SIDES[(tick + idx * 2 + val) % DICE_SIDES.length] : val;
+          const shown = rolling ? facePool[(tick + idx * 2 + val) % facePool.length] : val;
           return (
             <span
               key={`${rollKey}-${idx}`}

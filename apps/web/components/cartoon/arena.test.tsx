@@ -492,48 +492,88 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
     expect(screen.queryByRole("button", { name: "轻触关闭" })).toBeNull();
   });
 
-  it("全场景掷骰动画（血棘单骰与强袭双骰）均通过 DiceStage 翻滚落定展示", () => {
+  it("严格按演出队列 FIFO 顺序播完连续掷骰动画（单骰/双骰均互不覆盖）", () => {
     vi.useFakeTimers();
     try {
+      const onAckCue = vi.fn();
       const snap = makeSnapshot();
       renderArena(snap, {
+        onAckCue,
         cues: [
           {
             id: "cue:6:1:diceRolled",
             seq: 1,
+            roomVersion: 6,
             kind: "dice_roll",
             seat: 1,
             values: [2, 1],
             reason: "bloodthorn",
             isTakeover: false,
-            durationMs: 680,
+            durationMs: 1450,
+            blocking: true,
+          },
+          {
+            id: "cue:7:2:diceRolled",
+            seq: 2,
+            roomVersion: 7,
+            kind: "dice_roll",
+            seat: 2,
+            values: [0],
+            reason: "assault-takeover",
+            isTakeover: true,
+            durationMs: 1450,
             blocking: true,
           },
         ],
       });
 
-      const stage = screen.getByTestId("dice-stage");
-      expect(stage.getAttribute("data-rolling")).toBe("true");
-      expect(stage.textContent).toContain("血棘掷骰");
-      expect(stage.querySelectorAll(".die-cube").length).toBe(2);
+      // 第一条先播（双骰血棘），第二条排队等待不覆盖
+      const stage1 = screen.getByTestId("dice-stage");
+      expect(stage1.getAttribute("data-rolling")).toBe("true");
+      expect(stage1.textContent).toContain("血棘掷骰");
+      expect(stage1.querySelectorAll(".die-cube").length).toBe(2);
 
       act(() => {
         vi.advanceTimersByTime(420);
       });
-      expect(stage.getAttribute("data-rolling")).toBe("false");
-      expect(stage.textContent).toContain("掷出 2 / 1 点");
+      expect(stage1.getAttribute("data-rolling")).toBe("false");
+      expect(stage1.textContent).toContain("掷出 2 / 1 点");
+
+      // 第一条完整播完后自动 ack 并推进到第二条（单骰强袭重掷）
+      act(() => {
+        vi.advanceTimersByTime(1100);
+      });
+      expect(onAckCue).toHaveBeenCalledWith("cue:6:1:diceRolled");
+      const stage2 = screen.getByTestId("dice-stage");
+      expect(stage2.textContent).toContain("强袭重掷");
+      expect(stage2.querySelectorAll(".die-cube").length).toBe(1);
+
+      act(() => {
+        vi.advanceTimersByTime(420);
+      });
+      expect(stage2.textContent).toContain("掷出 0 点");
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("行动记录首屏优先展示最近 10 条，支持渐进加载更早记录并向服务端拉页", () => {
+  it("由 inFlightAction 单一事实源驱动乐观飞牌态（UI 零规则重复）", () => {
+    const snap = makeSnapshot();
+    const targetCardId = snap.yourHand[0].id;
+    const { container } = renderArena(snap, {
+      inFlightAction: { type: "playCards", seat: 0, cardIds: [targetCardId] },
+    });
+    const launching = container.querySelectorAll(".hand-card.is-launching");
+    expect(launching.length).toBe(1);
+  });
+
+  it("行动记录首屏按最新在前展示最近 10 条，支持渐进加载更早记录并向服务端拉页", () => {
     const onLoadOlderLogs = vi.fn();
     const events = Array.from({ length: 15 }, (_, idx) => ({
       seq: idx + 1,
       roomVersion: idx + 1,
-      type: "turnEnded",
-      public: { seat: idx % 4 },
+      type: "cardsDrawn",
+      public: { seat: 0, count: idx + 1 },
     }));
     renderArena(makeSnapshot(), {
       events,
@@ -542,10 +582,16 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "行动记录" }));
-    expect(screen.getByTestId("log-list").querySelectorAll("li").length).toBe(10);
+    const initialItems = screen.getByTestId("log-list").querySelectorAll("li");
+    expect(initialItems.length).toBe(10);
+    // 验证最新在前：首条是 seq 15（摸了 15 张），第 10 条是 seq 6（摸了 6 张）
+    expect(initialItems[0].textContent).toContain("摸了 15 张");
+    expect(initialItems[9].textContent).toContain("摸了 6 张");
 
     fireEvent.click(screen.getByTestId("load-more-logs-btn"));
-    expect(screen.getByTestId("log-list").querySelectorAll("li").length).toBe(15);
+    const expandedItems = screen.getByTestId("log-list").querySelectorAll("li");
+    expect(expandedItems.length).toBe(15);
+    expect(expandedItems[14].textContent).toContain("摸了 1 张");
     expect(onLoadOlderLogs).toHaveBeenCalledTimes(1);
   });
 });
