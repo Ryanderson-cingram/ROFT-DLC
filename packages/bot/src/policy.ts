@@ -30,7 +30,7 @@ const inGrace = (v: ClientSnapshot, target: number, now: string) =>
  */
 export const owesAction = (v: ClientSnapshot): boolean =>
   v.phase !== "finished" &&
-  (v.pendingWindow ? v.pendingWindow.actors.includes(v.youSeat) : v.currentSeat === v.youSeat);
+  (v.activeWindow ? v.activeWindow.actors.includes(v.youSeat) : v.currentSeat === v.youSeat);
 
 /**
  * 不用想的那几步。返回 null = 该动脑子了。
@@ -88,7 +88,7 @@ export function nextBotSeat(
  * 这时结束严格更好；摸到可打的牌之后清单里是「打它 / 结束」，出牌照样优先。
  */
 const ORDER: Action["type"][] = [
-  "playCards", "respond", "activateSkill", "stealSwap", "revealSkill", "endTurn", "drawCard",
+  "playCards", "respond", "activateSkill", "revealSkill", "endTurn", "drawCard",
 ];
 
 export function fallback(v: ClientSnapshot, skip: (a: Action) => boolean = keepAll): Action | null {
@@ -96,7 +96,7 @@ export function fallback(v: ClientSnapshot, skip: (a: Action) => boolean = keepA
   if (!options.length) return null;
   // 窗口里优先按引擎自己的默认选项——那正是超时判定会走的那一条，最安全
   const byDefault = options.find(
-    (o) => o.action.type === "respond" && o.action.choice === v.pendingWindow?.defaultChoice,
+    (o) => o.action.type === "respond" && o.action.choice === v.activeWindow?.defaultChoice,
   );
   if (byDefault) return byDefault.action;
   for (const type of ORDER) {
@@ -121,8 +121,8 @@ const MIN_THINK_MS = 1_500;
 
 /** 这一步最多给模型想多少毫秒。0 = 不问模型。 */
 export function thinkBudgetMs(v: ClientSnapshot, nowMs: number): number {
-  const ms = v.pendingWindow
-    ? Math.min(STEP_CAP_MS, Date.parse(v.pendingWindow.deadline) - nowMs - WINDOW_MARGIN_MS)
+  const ms = v.activeWindow
+    ? Math.min(STEP_CAP_MS, Date.parse(v.activeWindow.deadline) - nowMs - WINDOW_MARGIN_MS)
     : STEP_CAP_MS;
   return ms >= MIN_THINK_MS ? ms : 0;
 }

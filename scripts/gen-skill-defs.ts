@@ -46,9 +46,12 @@ const SKILL_KEYS = new Set([
 const EFFECT_KEYS = new Set([
   'key',
   'kind',
+  'behavior',
   'window',
   'cost',
   'values',
+  // 本效果获得或消耗的标记名（03 §5，如 魂/盗/异），与上限表 `mark_cap` 解耦。
+  'mark',
   // 标记名 ↔ 上限的绑定（03 §5 的标记 + 04 的上限）。`values.max` 认不出自己管的是哪个标记
   // （精英♥3 的 max 管的是牌面点数），所以上限单独一个键，键名就是标记名。
   'mark_cap',
@@ -131,7 +134,51 @@ export const ENUMS: Record<string, Set<string>> = {
   // L6 后置程序的名字（02 §6）。新增一支要同时在引擎的 `PROCEDURES` 里注册，
   // 否则数据点名了一支引擎没有的程序 = 静默什么都不做。
   procedure: new Set(['draw_then_discard', 'hand_over']),
+  // 显式行为标识白名单（02 §6），与 `packages/engine/src/skills/types.ts::SkillBehavior` 双向同步。
+  behavior: new Set([
+    'card_value_boost',
+    'multi_play',
+    'waive_draw_obligation',
+    'dissent_bounce',
+    'dissent_gain',
+    'dissent_spend',
+    'specialty_color',
+    'damnation_roll',
+    'assault_dice',
+    'dice_takeover',
+    'seal_on_punish',
+    'bloodthorn_drain',
+    'soul_harvest',
+    'soul_skip',
+    'raid_interrupt',
+    'farstar_stack',
+    'steadfast_cycle',
+    'alliance_pair',
+    'alliance_swap',
+    'alliance_draw_offer',
+    'eight_gates_draw',
+    'turn_end_status_grant',
+    'steal_dice',
+    'steal_swap',
+    'final_card_relax',
+    'bard_sing',
+    'global_color_lock',
+  ]),
 };
+/**
+ * 冲突优先级分级表（02-methodology §6），与
+ * `packages/engine/src/skills/primitives/draw-modifier.ts::PRIORITY_TIERS` 双向同步（由 `skill-defs.test.ts` 守门）。
+ * 围栏块里可直接写分级名（归一化为对应整数）、任意安全整数，或兼容旧布尔写法 `true`（= 1）/ `false`（= 0）。
+ */
+export const PRIORITY_TIERS = {
+  low: -10,
+  normal: 0,
+  elevated: 1,
+  high: 10,
+  override: 50,
+  absolute: 100,
+} as const;
+
 const LAYERS = new Set(['L0', 'L1', 'L2', 'L3', 'L4', 'L5', 'L6']);
 /** 02 §6 `values` 的键白名单：§7 的层名 + 代价/张数名。拼错键名 = 这个数静默没标。 */
 const VALUE_KEYS = new Set([
@@ -363,16 +410,62 @@ function checkImmune(raw: Record<string, unknown>, at: string) {
   for (const s of v) if (!STATUS_NAMES.has(s)) throw new Error(`${at}: immune 含 03 §4 没有的状态「${s}」`);
 }
 
+/**
+ * `mark`：本效果获得或消耗的标记名（03 §5，开放集合）。
+ * 必须是非空字符串（省略 = 不涉及标记，显式留空 = null）。
+ */
+function checkMark(v: unknown, at: string) {
+  if (v === undefined || v === null) return;
+  if (typeof v !== 'string' || v.trim() === '') {
+    throw new Error(`${at}: mark 必须是非空字符串`);
+  }
+}
+
+/**
+ * `priority`（02 §6）：冲突优先级。
+ * 允许三种合法写法：
+ * - 显式安全整数（如 `-10` / `0` / `10` / `50` / `100`）；
+ * - 命名分级（`PRIORITY_TIERS`：`low`/`normal`/`elevated`/`high`/`override`/`absolute`，归一化为对应整数）；
+ * - 向后兼容布尔值（`true` = 1、`false` = 0）或显式留空 `null`（未裁定）。
+ *
+ * 刻意在字段级而非 `parseValue` 全局解析整数，以免把 `key: 1` / `option_of: 1` / `after_used: 1` 误转成数字。
+ */
+function checkPriority(v: unknown, at: string): boolean | number | null | undefined {
+  if (v === undefined || v === null || typeof v === 'boolean') return v;
+  if (typeof v === 'number') {
+    if (!Number.isSafeInteger(v)) throw new Error(`${at}: priority 必须是安全整数，收到「${v}」`);
+    return v;
+  }
+  if (typeof v === 'string') {
+    if (/^-?\d+$/.test(v)) {
+      const n = Number(v);
+      if (!Number.isSafeInteger(n)) throw new Error(`${at}: priority 超出安全整数范围「${v}」`);
+      return n;
+    }
+    if (v in PRIORITY_TIERS) {
+      return PRIORITY_TIERS[v as keyof typeof PRIORITY_TIERS];
+    }
+    throw new Error(
+      `${at}: priority = 「${v}」无效——请写整数、布尔值或分级名（${Object.keys(PRIORITY_TIERS).join('/')}）`,
+    );
+  }
+  throw new Error(
+    `${at}: priority 必须是整数、布尔值或分级名（${Object.keys(PRIORITY_TIERS).join('/')}），不能是数组或映射`,
+  );
+}
+
 export function toEffect(raw: Record<string, unknown>, at: string, structured: boolean): SkillEffect {
   if (typeof raw.key !== 'string' || raw.key === '') {
     throw new Error(`${at}: 每条子效果都要有非空的 key（02-methodology §6）`);
   }
-  for (const f of ['kind', 'window', 'targeting', 'once', 'duration', 'procedure']) checkEnum(f, raw[f], at);
+  for (const f of ['kind', 'behavior', 'window', 'targeting', 'once', 'duration', 'procedure']) checkEnum(f, raw[f], at);
   checkValues(raw, at, structured);
   checkProcedure(raw, at, structured);
   checkGrants(raw, at, structured);
   checkImmune(raw, at);
+  checkMark(raw.mark, at);
   checkMarkCap(raw.mark_cap, at);
+  const normalizedPriority = checkPriority(raw.priority, at);
   for (const [f, allowed] of [
     ['modifies', MODIFIES],
     ['layer', LAYERS],
@@ -384,7 +477,9 @@ export function toEffect(raw: Record<string, unknown>, at: string, structured: b
     for (const x of v) if (!allowed.has(x)) throw new Error(`${at}: ${f} 含未知取值「${x}」`);
   }
   const out: Record<string, unknown> = {};
-  for (const k of EFFECT_ORDER) if (k in raw) out[k] = raw[k];
+  for (const k of EFFECT_ORDER) {
+    if (k in raw) out[k] = k === 'priority' ? normalizedPriority : raw[k];
+  }
   return out as unknown as SkillEffect;
 }
 

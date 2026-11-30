@@ -11,7 +11,7 @@
  * 所以 AI 被抓只可能是 AI 该喊没喊。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyAction, projectView } from "../../engine/src/index.ts";
+import { applyAction, projectView, topWindow } from "../../engine/src/index.ts";
 import type { Action, GameState, RulePack } from "../../engine/src/index.ts";
 import { NOW, card, ctx, lcg, lobby, table } from "../../engine/test/helpers.ts";
 import {
@@ -87,7 +87,7 @@ function makeRoom(initial: GameState, bots: number[], opts: { seed?: number; hop
 }
 
 const botViews = (s: GameState, bots: number[]) => bots.map((seat) => ({ seat, view: projectView(s, seat) }));
-const owedSeats = (s: GameState) => s.pendingWindow?.actors ?? [s.board!.currentSeat];
+const owedSeats = (s: GameState) => topWindow(s)?.actors ?? [s.board!.currentSeat];
 const started = (seats: number, rulePack: RulePack, seed: number) =>
   applyAction(lobby(seats, rulePack), { type: "startGame", seat: 0 }, ctx(lcg(seed))).state;
 
@@ -223,7 +223,7 @@ function plus2Window() {
     { playedPile: [card("R", "7")], currentSeat: 1 },
   );
   const s = applyAction(s0, { type: "playCards", seat: 1, cardIds: [plus2.id] }, ctx()).state;
-  expect(s.pendingWindow?.actors).toEqual([2]);
+  expect(topWindow(s)?.actors).toEqual([2]);
   expect(reflex(projectView(s, 2), NOW)).toBeNull();
   return s;
 }
@@ -235,16 +235,16 @@ describe("窗口与抽选", () => {
     const r = await runBotTurn(deps);
     expect(r.acted).toBeGreaterThan(0);
     expect(room.attempts[0]).toMatch(/^\d+:2:\{"type":"respond"/);
-    expect(room.state.pendingWindow?.actors ?? []).not.toContain(2);
+    expect(topWindow(room.state)?.actors ?? []).not.toContain(2);
     expect(room.violations).toEqual([]);
   });
 
   it("抽 3 选 1 里 0 号座位是 AI：一次唤醒三个 AI 全部选完", async () => {
     const s = started(3, "gods", 7);
-    expect(s.pendingWindow?.type).toBe("skillDraft");
+    expect(topWindow(s)?.windowType).toBe("skillDraft");
     const { room, deps } = makeRoom(s, [0, 1, 2]);
     await runBotTurn(deps);
-    expect(room.state.pendingWindow?.type).not.toBe("skillDraft");
+    expect(topWindow(room.state)?.windowType).not.toBe("skillDraft");
     expect(room.state.board!.skills.every(Boolean)).toBe(true);
   });
 
@@ -252,7 +252,7 @@ describe("窗口与抽选", () => {
     const s = started(3, "gods", 7);
     const { room, deps } = makeRoom(s, [0, 1]);
     await runBotTurn(deps);
-    expect(room.state.pendingWindow).toMatchObject({ type: "skillDraft", actors: [2] });
+    expect(topWindow(room.state)).toMatchObject({ windowType: "skillDraft", actors: [2] });
     expect(nextBotSeat(botViews(room.state, [0, 1]), iso(room.clock))).toBeNull();
   });
 });
@@ -262,7 +262,7 @@ describe("K5 思考预算接进循环", () => {
   async function nearDeadline(left: number) {
     const s = plus2Window();
     const { room, deps } = makeRoom(s, [2]);
-    room.clock = Date.parse(s.pendingWindow!.deadline) - left;
+    room.clock = Date.parse(topWindow(s)!.deadline) - left;
     const asked: [number, number][] = [];
     await runBotTurn({ ...deps, askModel: async (v, _o, ms) => (asked.push([v.version, ms]), null) });
     return { s, room, atWindow: asked.filter(([version]) => version === s.version).map(([, ms]) => ms) };
@@ -288,16 +288,16 @@ describe("U6 补喊", () => {
       { playedPile: [card("R", "7")], rulePack: "gods", drawPile: [card("G", "1"), card("G", "2"), card("G", "3"), card("G", "4")] },
     );
     const s = applyAction(
-      s0, { type: "playCards", seat: 0, cardIds: [sh.id], chosenColor: "R", shuffleChoice: "shuffle" }, ctx(lcg(7)),
+      s0, { type: "playCards", seat: 0, cardIds: [sh.id], chosenColor: "R", mode: "shuffle" }, ctx(lcg(7)),
     ).state;
-    expect(s.pendingWindow?.type).toBe("shuffleCancel");
+    expect(topWindow(s)?.windowType).toBe("shuffleCancel");
     expect(s.board!.hands[0]).toHaveLength(1);
     const { room, deps } = makeRoom(s, [0, 1]);
     // 座位 1 放过这次洗牌（窗口默认项，也是超时会走的那条）
     const askModel: BotTurnDeps["askModel"] = async (_v, options) =>
       (options.find((o) => o.action.type === "respond" && o.action.choice === "pass") ?? options[0]).action;
     await runBotTurn({ ...deps, askModel });
-    expect(room.state.pendingWindow?.type).not.toBe("shuffleCancel");
+    expect(topWindow(room.state)?.windowType).not.toBe("shuffleCancel");
     expect(room.attempts.some((a) => a.includes('"callUno","seat":0') && a.startsWith(`${s.version}:`))).toBe(false);
     expect(room.violations).toEqual([]);
   });

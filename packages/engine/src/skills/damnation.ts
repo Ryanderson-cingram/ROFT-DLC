@@ -19,17 +19,20 @@
  * 骰子是当众掷的：走 `publicRoll` 发 `diceRolled`（issue #15-1，从前直接掷、不发事件，牌桌与记录都看不见）。
  * **不开**强袭②的接管窗口——卡面「不受其他技能影响」，06-Q74 暂按不可接管。
  */
+import { DEFAULT_ENGINE_CONFIG } from "../config.ts";
 import { publicRoll } from "../actions/dice.ts";
 import { SKILL_DATA } from "./draw-passives.ts";
 import { liveDef } from "./live.ts";
+import { paramsOfEffect } from "./params.ts";
+import { priorityOfEffect } from "./primitives/draw-modifier.ts";
+import type { EngineConfig } from "../config.ts";
 import type { SkillData } from "./draw-passives.ts";
 import type { DrawModifier } from "./primitives/draw-modifier.ts";
 import type { SkillEffect } from "./types.ts";
 import type { Board, Ctx, EngineEvent, PunishChain } from "../types.ts";
 
-/** 按定义找，不认技能 id：`kind: replacement` + 改 `draw_count` + 落 L1 的那一条。 */
-export const isReplacement = (e: SkillEffect) =>
-  e.kind === "replacement" && !!e.modifies?.includes("draw_count") && !!e.layer?.includes("L1");
+/** 显式行为 `damnation_roll`（伤逝♥10 的 L1 掷骰替换）。 */
+export const isReplacement = (e: SkillEffect) => e.behavior === "damnation_roll";
 
 /**
  * `seat` 吃下 `chain` 要掷几颗骰：每段 `+2` 一颗、`+4` 两颗。0 = 伤逝管不到这一次（没有 / 没亮出 / 被封印）。
@@ -37,8 +40,13 @@ export const isReplacement = (e: SkillEffect) =>
  */
 export function damnationDice(b: Board, seat: number, chain: PunishChain, data: SkillData = SKILL_DATA): number {
   // V3 没亮出 / P9 封印 → 对局面毫无影响（`liveDef`）
-  if (!liveDef(b, seat, data)?.effects?.some(isReplacement)) return 0;
-  return chain.segments.reduce((n, s) => n + (s.face === "+4" ? 2 : 1), 0);
+  const e = liveDef(b, seat, data)?.effects?.find(isReplacement);
+  if (!e) return 0;
+  const { counts } = paramsOfEffect(e);
+  return chain.segments.reduce(
+    (n, s) => n + (s.face === "+4" ? (counts.dice_plus4 ?? 0) : (counts.dice ?? 0)),
+    0,
+  );
 }
 
 /**
@@ -53,9 +61,22 @@ export function damnationModifier(
   dice: number,
   ctx: Ctx,
   data: SkillData = SKILL_DATA,
+  cfg: EngineConfig = DEFAULT_ENGINE_CONFIG,
 ): { mods: DrawModifier[]; events: EngineEvent[] } {
   const def = dice > 0 ? liveDef(b, seat, data) : undefined;
-  if (!def) return { mods: [], events: [] };
-  const { values, event } = publicRoll(b, seat, "damnation", dice, ctx);
-  return { mods: [{ layer: "L1", source: def.name, value: values.reduce((a, n) => a + n, 0) }], events: [event] };
+  const e = def?.effects?.find(isReplacement);
+  if (!def || !e) return { mods: [], events: [] };
+  const { values, event } = publicRoll(b, seat, "damnation", dice, ctx, undefined, cfg);
+  const priority = priorityOfEffect(e);
+  return {
+    mods: [{
+      layer: "L1",
+      source: def.name,
+      value: values.reduce((a, n) => a + n, 0),
+      scope: "self",
+      seat,
+      ...(priority !== undefined ? { priority } : {}),
+    }],
+    events: [event],
+  };
 }

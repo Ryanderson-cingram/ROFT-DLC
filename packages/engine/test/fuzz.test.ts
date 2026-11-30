@@ -11,8 +11,8 @@
  *       环境变量 `FUZZ_GAMES=2000 FUZZ_SEED0=1` 可调局数与起始 seed。
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions, projectView } from "../src/index.ts";
-import { playableFor, stalemate } from "../src/legal.ts";
+import { applyAction, legalActions, projectView, topWindow } from "../src/index.ts";
+import { playableFor, stalemate, turnPassed } from "../src/legal.ts";
 import { SKILL_DATA } from "../src/skills/draw-passives.ts";
 import { lcg, lobby } from "./helpers.ts";
 import type { Action, Card, Color, GameState, RulePack } from "../src/types.ts";
@@ -41,32 +41,33 @@ function enrich(state: GameState, a: Action, rand: () => number): Action {
     const cards = a.cardIds.map((id) => b.hands[a.seat].find((c) => c.id === id)!).filter(Boolean);
     const needColor = cards.some((c) => c && c.color === null) || a.cardIds.length === 4;
     // 03 §4 五彩：变色牌的色只能维持现状，随便挑一个只会被拒（那条路由单测钉，这里要跑通）
-    const locked = cards.some((c) => c?.color === null) && b.statuses[a.seat]?.includes("五彩")
+    const locked = cards.some((c) => c?.color === null) && b.statuses[a.seat]?.some((s) => s.id === "五彩")
       ? b.activeColor : null;
     const out: Action = needColor
       ? { ...a, chosenColor: locked ?? COLORS[Math.floor(rand() * 4)] }
       : { ...a };
     // 洗牌牌的卡面三选一（05 §2b）。选项③是响应，不从 playCards 走
     if (out.type === "playCards" && cards.some((c) => c?.face === "shuffle"))
-      out.shuffleChoice = rand() < 0.5 ? "shuffle" : "drawDiscard";
+      out.mode = rand() < 0.5 ? "shuffle" : "drawDiscard";
     return out;
   }
   // 洗牌③的取消牌同样要定色
   if (a.type === "respond" && a.choice === "cancel")
     return { ...a, chosenColor: COLORS[Math.floor(rand() * 4)] };
   // 近卫♥6 的交牌：同样只给一条模板，交哪几张（1 ‥ max）由跑测器现挑
-  if (a.type === "respond" && a.choice === "give" && b.handOver) {
+  const top = topWindow(state);
+  if (a.type === "respond" && a.choice === "give" && top?.windowType === "handOver") {
     const hand = b.hands[a.seat];
-    const n = 1 + Math.floor(rand() * b.handOver.max);
+    const n = 1 + Math.floor(rand() * top.publicContext.max);
     return { ...a, cardIds: hand.slice(0, n).map((c) => c.id) };
   }
   // 摸 N 弃 N：legalActions 只给一条模板（组合会爆炸），要弃哪 N 张由跑测器现挑
-  if (a.type === "respond" && a.choice === "discard" && b.drawDiscard) {
+  if (a.type === "respond" && a.choice === "discard" && top?.windowType === "drawDiscard") {
     const hand = b.hands[a.seat];
     const start = Math.floor(rand() * hand.length);
     return {
       ...a,
-      cardIds: Array.from({ length: b.drawDiscard.picks }, (_x, i) => hand[(start + i) % hand.length].id),
+      cardIds: Array.from({ length: top.publicContext.picks }, (_x, i) => hand[(start + i) % hand.length].id),
     };
   }
   if (a.type === "activateSkill") {
@@ -91,7 +92,7 @@ function enrich(state: GameState, a: Action, rand: () => number): Action {
  */
 function multiPlays(state: GameState, seat: number): Action[] {
   const b = state.board!;
-  if (state.pendingWindow || state.phase !== "turnStart" && state.phase !== "play") return [];
+  if (topWindow(state) || state.phase !== "turnStart" && state.phase !== "play") return [];
   if (seat !== b.currentSeat || b.punish || b.drawnPlayable) return [];
   const hand = b.hands[seat];
   const out: string[][] = [];
@@ -118,11 +119,139 @@ function multiPlays(state: GameState, seat: number): Action[] {
   });
 }
 
+function checkWindowInvariants(after: GameState, n: number): string | null {
+  const b = after.board!;
+  const w = topWindow(after);
+  if (!w) {
+    if (after.resolutionStack !== undefined) return "栈顶没有 WindowFrame 却残留了 resolutionStack";
+    return null;
+  }
+  if (after.phase === "finished") return "终局后残留了 resolutionStack";
+  if ((after.resolutionStack?.length ?? 0) > 20)
+    return `resolutionStack 深度异常（${after.resolutionStack?.length} > 20）`;
+  if (w.actors.length === 0) return `窗口 ${w.windowType} 的 actors 为空`;
+  if (w.actors.some((a) => a < 0 || a >= n)) return `窗口 ${w.windowType} 的 actor 越界`;
+  if (Number.isNaN(Date.parse(w.deadline))) return `窗口 ${w.windowType} 的 deadline 无效：${w.deadline}`;
+
+  switch (w.windowType) {
+    case "skillDraft": {
+      const { options } = w.privateContext;
+      if (options.length !== n) return `skillDraft options 长度 ${options.length} ≠ 座位数 ${n}`;
+      for (const a of w.actors) {
+        if (!options[a] || options[a].length === 0) return `skillDraft 的 actor ${a} 候选项为空`;
+      }
+      return null;
+    }
+    case "punishStack":
+      if (!b.punish) return "punishStack 窗口没有惩罚链";
+      if (w.publicContext.total !== b.punish.total)
+        return `punishStack 的 total=${w.publicContext.total} ≠ board.punish.total=${b.punish.total}`;
+      return null;
+    case "diceTakeover":
+      if (w.publicContext.seat < 0 || w.publicContext.seat >= n) return `diceTakeover seat 越界：${w.publicContext.seat}`;
+      if (w.publicContext.values.length === 0) return "diceTakeover 的 values 为空";
+      return null;
+    case "soulHarvest": {
+      const { queue } = w.privateContext;
+      if (w.publicContext.seat < 0 || w.publicContext.seat >= n) return `soulHarvest seat 越界：${w.publicContext.seat}`;
+      if (queue.length === 0) return "soulHarvest 的 queue 为空";
+      if (queue[0] !== w.actors[0]) return `soulHarvest 队头 ${queue[0]} ≠ actors[0] ${w.actors[0]}`;
+      return null;
+    }
+    case "swapReturn": {
+      const { seat, target } = w.publicContext;
+      if (seat < 0 || seat >= n || target < 0 || target >= n) return `swapReturn 座位越界：${seat}→${target}`;
+      if (!b.hands[seat].some((c) => c.id === w.privateContext.cardId))
+        return `swapReturn 抽到的牌 ${w.privateContext.cardId} 不在座位 ${seat} 手上`;
+      return null;
+    }
+    case "interrupt":
+      if (w.publicContext.seat < 0 || w.publicContext.seat >= n) return `interrupt seat 越界：${w.publicContext.seat}`;
+      if (w.publicContext.cards.length === 0) return "interrupt 的 cards 为空";
+      return null;
+    case "drawDiscard": {
+      const { picks, seat } = w.publicContext;
+      const { drawnIds } = w.privateContext;
+      if (seat < 0 || seat >= n) return `drawDiscard seat 越界：${seat}`;
+      if (picks <= 0 || picks > drawnIds.length)
+        return `drawDiscard 的 picks=${picks} 与摸到的 ${drawnIds.length} 张对不上`;
+      if (b.hands[seat].length < picks) return "drawDiscard 要弃的比手上的还多";
+      const handIds = new Set(b.hands[seat].map((c) => c.id));
+      for (const id of drawnIds) {
+        if (!handIds.has(id)) return `drawDiscard 的 drawnId ${id} 不在座位 ${seat} 手上`;
+      }
+      return null;
+    }
+    case "drawOffer":
+      if (w.publicContext.seat < 0 || w.publicContext.seat >= n) return `drawOffer seat 越界：${w.publicContext.seat}`;
+      if (w.publicContext.picks <= 0 || w.privateContext.req.base <= 0)
+        return `drawOffer 的 picks=${w.publicContext.picks} / base=${w.privateContext.req.base}`;
+      return null;
+    case "alliance":
+      if (b.alliance) return "结盟窗口挂着，但 alliance 已经写死了";
+      if (w.publicContext.by < 0 || w.publicContext.by >= n) return `alliance by 越界：${w.publicContext.by}`;
+      if (w.actors.length !== 1 || w.actors[0] !== w.privateContext.target)
+        return `alliance 的 actors=${w.actors.join(",")} 与 target=${w.privateContext.target} 不一致`;
+      if (w.publicContext.by === w.privateContext.target) return "alliance 发起方与目标为同一座位";
+      return null;
+    case "handOver": {
+      const { seat, target, max } = w.publicContext;
+      if (seat < 0 || seat >= n || target < 0 || target >= n) return `handOver 座位越界：${seat}→${target}`;
+      if (max <= 0 || max > b.hands[seat].length)
+        return `handOver 的 max=${max} 与手牌 ${b.hands[seat].length} 张对不上`;
+      return null;
+    }
+    case "shuffleCancel":
+      if (w.publicContext.seat < 0 || w.publicContext.seat >= n) return `shuffleCancel seat 越界：${w.publicContext.seat}`;
+      return null;
+    default: {
+      const _exhaustive: never = w;
+      return `未知窗口类型：${String(_exhaustive)}`;
+    }
+  }
+}
+
+function checkPrivacyAndSerialization(after: GameState, step: number): string | null {
+  const b = after.board!;
+  const w = topWindow(after);
+  // 含 resolutionStack 时校验 JSON 无损序列化往返
+  if (after.resolutionStack) {
+    const rawState = JSON.stringify(after);
+    const rt = JSON.parse(rawState) as GameState;
+    if (JSON.stringify(rt) !== rawState) return "resolutionStack 状态 JSON 往返不一致";
+    if (topWindow(rt)?.windowType !== w?.windowType) return "resolutionStack JSON 往返后栈顶窗口丢失";
+  }
+  // 每次挂起窗口或周期性采样时校验 projectView 信息隔离（不泄露对手手牌、牌堆暗牌、未亮技能、privateContext/resolutionStack）
+  if (!w && step % 25 !== 0) return null;
+  const n = b.hands.length;
+  for (let viewer = 0; viewer < n; viewer++) {
+    const snap = projectView(after, viewer);
+    const raw = JSON.stringify(snap);
+    if (raw.includes('"resolutionStack"') || raw.includes('"privateContext"'))
+      return `projectView(seat=${viewer}) 泄露了内部栈/私有上下文`;
+    for (let other = 0; other < n; other++) {
+      if (other === viewer) continue;
+      if (!b.revealed[other] && snap.players[other].skillId !== null)
+        return `projectView(seat=${viewer}) 泄露了未亮出座位 ${other} 的技能`;
+      for (const c of b.hands[other]) {
+        if (raw.includes(JSON.stringify(c.id)))
+          return `projectView(seat=${viewer}) 泄露了对手 ${other} 的手牌 ${c.id}`;
+      }
+    }
+    for (const c of b.drawPile) {
+      if (raw.includes(JSON.stringify(c.id)))
+        return `projectView(seat=${viewer}) 泄露了摸牌堆暗牌 ${c.id}`;
+    }
+  }
+  return null;
+}
+
 function invariants(
   before: GameState,
   after: GameState,
   total: number,
   accepted: boolean,
+  step: number,
 ): string | null {
   const b = after.board;
   if (!b) return "board 消失";
@@ -141,48 +270,10 @@ function invariants(
   if (b.currentSeat < 0 || b.currentSeat >= n) return `currentSeat 越界：${b.currentSeat}`;
   if (b.hands.some((h) => h.length < 0)) return "手牌数为负";
 
-  // 挂起态互斥 / 配套
-  const w = after.pendingWindow;
-  if (after.pendingDice && w?.type !== "diceTakeover")
-    return `pendingDice 挂着但窗口是 ${w?.type ?? "无"}`;
-  if (w?.type === "diceTakeover" && !after.pendingDice) return "diceTakeover 窗口没有 pendingDice";
-  if (b.swap && w?.type !== "swapReturn") return `board.swap 挂着但窗口是 ${w?.type ?? "无"}`;
-  if (w?.type === "swapReturn" && !b.swap) return "swapReturn 窗口没有 board.swap";
-  if (b.soulHarvest && w?.type !== "soulHarvest") return `soulHarvest 挂着但窗口是 ${w?.type ?? "无"}`;
-  if (w?.type === "soulHarvest" && !b.soulHarvest) return "soulHarvest 窗口没有上下文";
-  if (b.parallelPending && w?.type !== "interrupt")
-    return `parallelPending 挂着但窗口是 ${w?.type ?? "无"}`;
-  if (b.playPending && w?.type !== "interrupt") return `playPending 挂着但窗口是 ${w?.type ?? "无"}`;
-  if (b.parallelPending && b.playPending) return "并列与单张的中间态同时挂着";
-  // 洗牌牌的取消窗口（05 §2b）：中间态与窗口同生共死。选项②摸完就换成 drawDiscard 那个中间态了
-  if (b.shufflePending && w?.type !== "shuffleCancel")
-    return `shufflePending 挂着但窗口是 ${w?.type ?? "无"}`;
-  if (w?.type === "shuffleCancel" && !b.shufflePending) return "shuffleCancel 窗口没有 shufflePending";
-  // 摸 N 弃 N（03 §2）：同上，且必须记得住刚摸的那几张（超时无从默认）
-  if (b.drawDiscard && w?.type !== "drawDiscard") return `drawDiscard 挂着但窗口是 ${w?.type ?? "无"}`;
-  if (w?.type === "drawDiscard" && !b.drawDiscard) return "drawDiscard 窗口没有中间态";
-  if (b.drawDiscard) {
-    const { picks, drawnIds, seat } = b.drawDiscard;
-    // 弃不了那么多就不该开这个窗口（03 §2：摸到手里的不能少于弃的）
-    if (picks <= 0 || picks > drawnIds.length) return `drawDiscard 的 picks=${picks} 与摸到的 ${drawnIds.length} 张对不上`;
-    if (b.hands[seat].length < picks) return "drawDiscard 要弃的比手上的还多";
-  }
-  // 合纵/连横②的「要不要摸 N 弃 N」：同上，中间态与窗口同生共死
-  if (b.drawOffer && w?.type !== "drawOffer") return `drawOffer 挂着但窗口是 ${w?.type ?? "无"}`;
-  if (w?.type === "drawOffer" && !b.drawOffer) return "drawOffer 窗口没有中间态";
-  if (b.drawOffer && b.drawOffer.req.base <= 0) return `drawOffer 的 picks=${b.drawOffer.req.base}`;
-  // 近卫♥6 的交牌窗口：中间态与窗口同生共死，且上限不能超过他手上有的
-  if (b.handOver && w?.type !== "handOver") return `handOver 挂着但窗口是 ${w?.type ?? "无"}`;
-  if (w?.type === "handOver" && !b.handOver) return "handOver 窗口没有中间态";
-  if (b.handOver && (b.handOver.max <= 0 || b.handOver.max > b.hands[b.handOver.seat].length))
-    return `handOver 的 max=${b.handOver.max} 与手牌 ${b.hands[b.handOver.seat].length} 张对不上`;
-  // 结盟（S13）：一锤定音——`alliance` 一旦写上就不该再被改动，窗口也只开在它还缺席的时候
-  if (w?.type === "alliance" && b.alliance) return "结盟窗口挂着，但 alliance 已经写死了";
-  // 打断窗口总要有一个中间态：并列摆到一半，或单张落地待结算
-  if (w?.type === "interrupt" && !b.parallelPending && !b.playPending) return "interrupt 窗口没有中间态";
-  if (w?.type === "punishStack" && !b.punish) return "punishStack 窗口没有惩罚链";
-  if (w && w.actors.length === 0) return `窗口 ${w.type} 的 actors 为空`;
-  if (w && w.actors.some((a) => a < 0 || a >= n)) return `窗口 ${w.type} 的 actor 越界`;
+  // 栈顶窗口不变式（单一真相源：`resolutionStack`，穷尽 11 类 WindowFrame）
+  const winBad = checkWindowInvariants(after, n);
+  if (winBad) return winBad;
+  const w = topWindow(after);
 
   // U6（2026-08-01 改判）：已喊的作用域是「你的这个回合」——回合内手牌怎么波动都不清，
   // 回合外则必须恰 1 张。所以不变式从「与手牌数一致」放宽到这一条，不能再严
@@ -191,7 +282,7 @@ function invariants(
   // 标记不为负
   if (b.marks.some((m) => Object.values(m).some((v) => v < 0))) return "标记计数为负";
   // 状态不叠层
-  if (b.statuses.some((ss) => new Set(ss).size !== ss.length)) return "状态叠了多层";
+  if (b.statuses.some((ss) => new Set(ss.map((s) => s.id)).size !== ss.length)) return "状态叠了多层";
 
   // 终局一致性。终局有两种：有赢家（手上摆空），或 U8 平局（洗满 2 次后牌堆再见底）
   if (after.phase === "finished") {
@@ -202,16 +293,16 @@ function invariants(
     return `winner 已定但 phase 是 ${after.phase}`;
   }
   // U8：牌堆枯竭必须收场。审查报告里那个「洗完两次后无限转圈」的死局钉在这里——
-  // 回合交接是判定时点，所以任何一个 turnStart 的局面都不该还满足平局条件。
-  if (after.phase === "turnStart" && !after.pendingWindow && stalemate(b))
+  // 回合交接是判定时点，所以每次回合交接落到 turnStart 且无挂起窗口时都不该还满足平局条件。
+  if (
+    after.phase === "turnStart" &&
+    !w &&
+    (!before.board || turnPassed(before.board, b)) &&
+    stalemate(b)
+  )
     return "牌堆已枯竭却没有判平局（U8）";
-  // 非终局：手牌为 0 的人只能是 winner。
-  // 例外：司夜②盲抽走对手仅剩的那张时，`swapReturn` 窗口挂着期间对手确实是 0 张（还牌即恢复）；
-  // 洗牌当末牌打出时，`shuffleCancel` 窗口挂着期间打出者也是 0 张（重分或 U5 补摸即恢复）；
-  // 选的是②摸 1 弃 1 而打出者持神授♥5 时，那 1 张不在 S17b 的五种必摸里，先开 `drawOffer` 问他摸不摸——
-  // 问的时候他也是 0 张（摸了弃了、或不摸，交回合前 U5 都会补摸 1 张）。
   const zeroInWindow = (seat: number) =>
-    w?.type === "swapReturn" || w?.type === "shuffleCancel" || (w?.type === "drawOffer" && w.actors.includes(seat));
+    w?.windowType === "swapReturn" || w?.windowType === "shuffleCancel" || (w?.windowType === "drawOffer" && w.actors.includes(seat));
   if (after.phase !== "finished" && b.hands.some((h, seat) => h.length === 0 && !zeroInWindow(seat)))
     return `非终局却有座位手牌为 0（${b.hands.map((h) => h.length).join("/")}）`;
 
@@ -219,7 +310,12 @@ function invariants(
   if (after.phase !== "finished") {
     const seats = w ? w.actors : b.hands.map((_, i) => i);
     const any = seats.some((s) => legalActions(after, s).length > 0);
-    if (!any) return `卡死：phase=${after.phase} window=${w?.type ?? "无"}，没有座位有合法动作`;
+    if (!any) return `卡死：phase=${after.phase} window=${w?.windowType ?? "无"}，没有座位有合法动作`;
+  }
+
+  if (accepted) {
+    const privBad = checkPrivacyAndSerialization(after, step);
+    if (privBad) return privBad;
   }
   return null;
 }
@@ -240,6 +336,7 @@ function runGame(
   seats: number,
   forceSkills?: (string | null)[],
   rulePack: RulePack = "base",
+  revealAll = true,
 ): Violation | null {
   const rng = lcg(seed);
   const pick = lcg(seed * 7919 + 13);
@@ -254,12 +351,12 @@ function runGame(
   state = step0.state;
   trace.push(JSON.stringify({ type: "startGame", seat: 0 }));
   if (forceSkills) {
-    const { draftOptions: _skip, ...b } = state.board!;
+    const b = state.board!;
+    const { resolutionStack: _skipDraft, ...rest } = state;
     state = {
-      ...state,
+      ...rest,
       phase: "turnStart",
-      pendingWindow: undefined,
-      board: { ...b, skills: b.skills.map((_, i) => forceSkills[i] ?? null), revealed: b.skills.map(() => true) },
+      board: { ...b, skills: b.skills.map((_, i) => forceSkills[i] ?? null), revealed: b.skills.map(() => revealAll) },
     };
   }
   const total = allCards(state).length;
@@ -271,14 +368,10 @@ function runGame(
       return null;
     }
 
-    const w = state.pendingWindow;
-    if (w) bump(COVER.windows, w.type);
+    const w = topWindow(state);
+    if (w) bump(COVER.windows, w.windowType);
     const candidates: { seat: number; action: Action }[] = [];
     const seatList = state.board!.hands.map((_, i) => i);
-    // U6：喊 UNO 的按钮**常亮**，但手牌不是 1 张时按下去要罚摸 2（虚喊）。纯均匀随机的牌手
-    // 会一直按它，两轮就把牌堆抽干——实测 920 局全部变成 U8 平局，没有一局有人打到 1 张牌，
-    // 出牌/收官那半边的覆盖全没了。理性玩家只在恰 1 张时喊，所以这里照着理性走，
-    // 另留 2% 的手滑概率把虚喊那条路也盖到。
     const sane = (a: Action, seat: number) =>
       a.type !== "callUno" || state.board!.hands[seat].length === 1 || pick() < 0.02;
     for (const s of seatList) {
@@ -287,10 +380,10 @@ function runGame(
     }
     // 超时结算：任何成员在 deadline 之后都能催
     if (w) {
-      const wid = projectView(state, w.actors[0]).windowId!;
+      const wid = projectView(state, w.actors[0]).activeWindow!.id;
       candidates.push({ seat: seatList[Math.floor(pick() * seatList.length)], action: { type: "claimTimeout", seat: 0, windowId: wid } });
     }
-    if (candidates.length === 0) return fail(step, "卡死", `phase=${state.phase} window=${w?.type ?? "无"}`);
+    if (candidates.length === 0) return fail(step, "卡死", `phase=${state.phase} window=${w?.windowType ?? "无"}`);
 
     // 纯均匀随机的牌手摸得比打得多，对局收敛不了。八成的步数优先出牌，剩下两成完全随机
     // ——既跑得完，又不丢掉摸牌 / 亮技能 / 抓漏喊这些分支的覆盖。
@@ -333,14 +426,14 @@ function runGame(
       const b = state.board!;
       const def = SKILL_DATA.byId.get(b.skills[action.seat] ?? "");
       const counts = !!def?.effects?.some((e) => e.modifies?.includes("play_count"));
-      if (!counts || !b.revealed[action.seat] || b.statuses[action.seat]?.includes("封印"))
+      if (!counts || !b.revealed[action.seat] || b.statuses[action.seat]?.some((s) => s.id === "封印"))
         return fail(step, "不变式", `座位 ${action.seat}（${b.skills[action.seat]}）没有多打权利却多打成功`);
     }
     // `apply_room_action` 拒收零事件的提交（幂等键记在第一条事件上）：接受了却一条事件都不发，
     // 线上就是 500，而重试与超时催促走的是同一条路——整桌永远卡在这一步
     if (!result.rejected && result.events.length === 0)
       return fail(step, "不变式", `动作被接受却没有任何事件：${JSON.stringify(action)}`);
-    const bad = invariants(state, result.state, total, !result.rejected);
+    const bad = invariants(state, result.state, total, !result.rejected, step);
     state = result.state;
     if (bad) return fail(step, "不变式", bad);
   }
@@ -472,6 +565,34 @@ describe("随机对局不变式", () => {
     expect(found.length, report(found)).toBe(0);
   }, 900_000);
 
+  it("未亮起手：revealSkill → alliance / on_reveal（专精定色、合纵连横结盟/拒绝）流程", () => {
+    const unrevealedCombos: string[][] = [
+      ["spade-5", "spade-6", "heart-9", "heart-5"],
+      ["spade-6", "spade-5", "diamond-2", "diamond-1"],
+      ["spade-5", "spade-6", "heart-8", "club-3"],
+      ["heart-9", "spade-5", "spade-6", "spade-8"],
+    ];
+    const found: Violation[] = [];
+    outer: for (let round = 0; round < 8; round++) {
+      for (const [ci, combo] of unrevealedCombos.entries()) {
+        for (const seats of [3, 4]) {
+          const v = runGame(
+            SEED0 + 1_100_000 + round * 1000 + ci * 10 + seats,
+            seats,
+            combo.slice(0, seats),
+            "base",
+            false,
+          );
+          if (v) {
+            found.push(v);
+            if (found.length >= 6) break outer;
+          }
+        }
+      }
+    }
+    expect(found.length, report(found)).toBe(0);
+  }, 900_000);
+
   it("覆盖报告", () => {
     const fmt = (m: Map<string, number>) =>
       [...m.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(" ");
@@ -483,8 +604,20 @@ describe("随机对局不变式", () => {
     expect(COVER.finished).toBeGreaterThan(0);
 
     // 关键路径的下限：只写 `> 0`，不写实测值——随机数一动实测值就飘，假红比没断言更糟。
-    // 这几条一旦归零，说明某条分支被改死了而上面那些不变式**根本没跑到**。
-    for (const w of ["interrupt", "diceTakeover", "soulHarvest", "swapReturn", "drawDiscard"])
+    // 全部 11 类 WindowFrame 均须被覆盖到；任一归零说明分支被改死或跑测器未覆盖。
+    for (const w of [
+      "skillDraft",
+      "punishStack",
+      "diceTakeover",
+      "soulHarvest",
+      "swapReturn",
+      "interrupt",
+      "drawDiscard",
+      "drawOffer",
+      "alliance",
+      "handOver",
+      "shuffleCancel",
+    ])
       expect(COVER.windows.get(w) ?? 0, `窗口 ${w} 一次都没开到`).toBeGreaterThan(0);
     // unoMiscalled：跑测器会在任意手牌数下按那颗常亮的按钮，虚喊本来就该大量出现
     // rejected:single_card_only：没有权利的座位确实试过多打，`runGame` 里那条权利不变式才不是空转

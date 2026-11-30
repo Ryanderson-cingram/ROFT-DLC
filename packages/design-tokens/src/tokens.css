@@ -1,0 +1,62 @@
+/* ==========================================================================
+   @roft/design-tokens — 诸神降临 4.1 跨端卡通设计令牌
+   WXSS 安全子集：兼容 Web (React/Next.js) 与 微信小程序 (Taro 4)
+   - 同时挂载 :root 与 page，保证小程序根节点读取全部变量
+   - 禁止 backdrop-filter / :has() / svh / inset / margin-inline
+   ========================================================================== */
+
+:root,
+page {
+  --bg-night: #120d29;
+  --bg-mid: #241852;
+  --ink-light: #fff8eb;
+  --ink-soft: #d8cef0;
+  --ink-dark: #381d25;
+
+  --gold-hi: #fff09c;
+  --gold: #ffd24d;
+  --gold-lo: #eb9a1c;
+  --gold-edge: #5c2f0c;
+
+  --danger: #ff3b5c;
+  --danger-lo: #b51535;
+  --indigo: #6640cc;
+  --indigo-lo: #3e2294;
+
+  --scrim: rgba(5, 3, 16, 0.86);
+  --scrim-focus: rgba(5, 3, 16, 0.84);
+
+  /* 正统 UNO 牌面色板（变色/无色牌统一炭黑底，与技能卡视觉彻底解耦） */
+  --card-r-hi: #ff667a;
+  --card-r: #ef425c;
+  --card-r-lo: #b31936;
+  --card-b-hi: #60beff;
+  --card-b: #2f95f5;
+  --card-b-lo: #125bc2;
+  --card-y-hi: #ffe359;
+  --card-y: #f5b822;
+  --card-y-lo: #bf7406;
+  --card-g-hi: #61e09d;
+  --card-g: #28b873;
+  --card-g-lo: #117545;
+  --card-w-hi: #3a384a;
+  --card-w: #1d1b29;
+  --card-w-lo: #0d0b16;
+
+  /* 技能卡专属扑克花色（UNO 牌角禁止使用扑克花色） */
+  --suit-spade: #2d5585;
+  --suit-heart: #c62849;
+  --suit-diamond: #c97316;
+  --suit-club: #1c7c54;
+
+  --active-suit: var(--card-r);
+  --active-suit-glow: rgba(239, 66, 92, 0.52);
+
+  --ease-pop: cubic-bezier(0.22, 1.32, 0.36, 1);
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --dur-fast: 160ms;
+  --wx-capsule-w: 96px;
+
+  --font-ui: "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif;
+  --font-num: "Arial Rounded MT Bold", "SF Pro Rounded", "Trebuchet MS", var(--font-ui);
+}

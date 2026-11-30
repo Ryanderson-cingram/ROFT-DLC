@@ -8,47 +8,41 @@
  * 摆在 `skills/` 而不是 `actions/`，是因为它依赖定义与参数；`drawCards` 反过来调它，
  * 一个方向，没有环。规则：01-V3（亮出才生效）、01-P9/02 §2（封印）、02 §6 的逐条闸门、02 §7。
  */
+import { SKILL_DATA } from "./data.ts";
 import { paramsOfEffect } from "./params.ts";
-import { skills } from "./registry.ts";
 import { liveDef } from "./live.ts";
-import { PROCEDURES } from "./primitives/draw-modifier.ts";
+import { priorityOfEffect, PROCEDURES } from "./primitives/draw-modifier.ts";
+import type { SkillData } from "./data.ts";
 import type { EffectParams } from "./params.ts";
-import type { DrawLayer, SkillDef, SkillEffect } from "./types.ts";
+import type { DrawLayer, SkillEffect } from "./types.ts";
 import type { DrawModifier, DrawRequest } from "./primitives/draw-modifier.ts";
 import type { Board } from "../types.ts";
 
-/** 定义（数值就在定义里）。生产用的那一份是 `SKILL_DATA`；测试与「改数据看行为」注入自己的。 */
-export interface SkillData {
-  byId: ReadonlyMap<string, SkillDef>;
-}
-
-/**
- * `byId` 用 getter 惰性取，不在模块顶层读。
- * registry → handlers → actions/draw → draw-passives → registry 是一个环：顶层直接读
- * `skills.byId` 时，registry 可能还在初始化中，拿到的是 undefined。谁先被 import 决定
- * 会不会炸——本地全量跑侥幸没事，CI 单独跑 registry.test.ts 就炸了。
- * 惰性化之后模块初始化不再依赖环内顺序，环存在也无害。
- */
-export const SKILL_DATA: SkillData = {
-  get byId() {
-    return skills.byId;
-  },
-};
+export { SKILL_DATA } from "./data.ts";
+export type { SkillData } from "./data.ts";
 
 /** 一层修正的形状：`values` 里那个数按层各有各的含义（加减 / 倍率 / 覆盖 / 下限 / 程序参数）。 */
-function toModifier(layer: DrawLayer, source: string, n: number | undefined, e: SkillEffect): DrawModifier {
+function toModifier(
+  layer: DrawLayer,
+  source: string,
+  n: number | undefined,
+  e: SkillEffect,
+  seat: number,
+): DrawModifier {
   // 计划 §1：数据点名了一层，引擎给不出它的值——静默失效比报错难查得多，宁可炸。
   if (n === undefined) throw new Error(`${source}: 定义声明了 ${layer}，但 values 里没有它的数值`);
+  const priority = priorityOfEffect(e);
+  const meta = { seat, ...(priority !== undefined ? { priority } : {}) };
   switch (layer) {
     case "L2":
-      return { layer, source, delta: n };
+      return { layer, source, delta: n, ...meta };
     case "L3":
-      return { layer, source, factor: n };
+      return { layer, source, factor: n, ...meta };
     case "L4":
       // 02 §7：`self` 胜过 `global`；歌声是全场的，时神那支永久樱时雨才是 self
-      return { layer, source, scope: e.targeting === "self" ? "self" : "global", value: n };
+      return { layer, source, scope: e.targeting === "self" ? "self" : "global", value: n, ...meta };
     case "L5":
-      return { layer, source, min: n };
+      return { layer, source, min: n, ...meta };
     case "L6": {
       // L6 不改数字，只改执行方式，所以名字才是它的全部内容（02 §6 的 `procedure`）。
       // 认不出的名字 = 消费者会静默跳过，同上，宁可炸。
@@ -56,7 +50,7 @@ function toModifier(layer: DrawLayer, source: string, n: number | undefined, e: 
       if (!procedure || !PROCEDURES.has(procedure))
         throw new Error(`${source}: L6 的 procedure「${procedure ?? "缺席"}」引擎没有实现`);
       // 带整张 values（02 §6）：这支程序要几个参数由它自己说，采集器不挑
-      return { layer, source, procedure, values: e.values ?? {} };
+      return { layer, source, procedure, values: e.values ?? {}, ...meta };
     }
     default:
       // L1 在上面就被跳过了（值由调用方给），L0 从来不是修正——真走到这里就是数据坏了
@@ -100,12 +94,9 @@ export function drawModifiersFor(b: Board, req: DrawRequest, data: SkillData = S
       // 02 §7 的层级机器把两者一起算完，L6 落在 `resolution.procedures` 里交给调用方执行
       if (!e.modifies?.some((m) => m === "draw_count" || m === "draw_procedure") || !e.layer) continue;
       const p = paramsOfEffect(e);
-      // **按标记计价的不从这里产**（异议②的弃异：`values.L2` 是每枚的值，−1 × 实弃数才是 delta）。
-      // 这个函数是纯的、也拿不到「玩家这次实付了几枚」，跟 L1 是同一条理由：由调用方算好
-      // 走 `drawCards` 的 `mods` 传进来（见 `skills/dissent.ts::payDissent`）。
-      // ponytail: 判据是「有 values.marks」。将来若出现「固定代价 + 固定改摸数」的技能会被误跳，
-      // 那时给 04 加个显式字段（如 `per_mark: true`）再改这一行即可。
-      if (p.counts.marks) continue;
+      // 按标记自选张数计价的修正（`behavior: dissent_spend`）不从纯采集器产出：
+      // 玩家这次实付了几枚由调用方决定，算好后通过 `drawCards` 的 `mods` 传入（见 `skills/dissent.ts::payDissent`）。
+      if (e.behavior === "dissent_spend") continue;
       if (!applies(e, seat, req, p)) continue;
       for (const layer of e.layer) {
         // **L1 不从这里产**。替换层的值可能是掷出来的（伤逝按链上张数掷骰求和），
@@ -113,7 +104,7 @@ export function drawModifiersFor(b: Board, req: DrawRequest, data: SkillData = S
         // `mods` 参数传进来（见 `skills/damnation.ts` 与 draw-modifier.ts 的顶注）。
         // 跳过而不是报错：定义里标 `layer: [L1]` 是对的，只是它的值不走这条路。
         if (layer === "L1") continue;
-        mods.push(toModifier(layer, def.name, p.draw[layer], e));
+        mods.push(toModifier(layer, def.name, p.draw[layer], e, seat));
       }
     }
   });

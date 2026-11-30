@@ -14,7 +14,7 @@
  */
 import { playableFor } from "../legal.ts";
 import { SKILL_DATA } from "./draw-passives.ts";
-import { suppressionOf } from "./primitives/suppression.ts";
+import { liveDef } from "./live.ts";
 import type { SkillData } from "./draw-passives.ts";
 import type { DrawRequest } from "./primitives/draw-modifier.ts";
 import type { SkillEffect } from "./types.ts";
@@ -25,20 +25,13 @@ const hasPlayable = (b: Board, seat: number): boolean =>
   b.hands[seat].some((c) => playableFor(b, seat, c));
 
 /**
- * `seat` 身上有没有「可以不摸」的那条被动。**按定义找，不认技能 id**：
- * `modifies` 含 `draw_obligation`。V3 没亮出不算数；被封印时整支关掉（01-P9）。
+ * `seat` 身上有没有「可以不摸」的那条被动（经 `liveDef` 统一门禁）。
  */
-const optionalDraw = (b: Board, seat: number, data: SkillData): boolean => {
-  const id = b.skills[seat];
-  if (!id || !b.revealed[seat]) return false;
-  const def = data.byId.get(id);
-  if (!def || def.structured !== true) return false;
-  if (def.sealable !== false && suppressionOf(b, seat).includes("sealed")) return false;
-  return (def.effects ?? []).some(waivesDrawObligation);
-};
+const optionalDraw = (b: Board, seat: number, data: SkillData): boolean =>
+  !!liveDef(b, seat, data)?.effects?.some(waivesDrawObligation);
 
-/** 神授那条的形状：`modifies` 含 `draw_obligation`。 */
-export const waivesDrawObligation = (e: SkillEffect) => !!e.modifies?.includes("draw_obligation");
+/** 神授♥5 的显式行为：`waive_draw_obligation`。 */
+export const waivesDrawObligation = (e: SkillEffect) => e.behavior === "waive_draw_obligation";
 
 /**
  * **01-S17b 的五种情形**：只有它们是「一定要摸」。这是那五条**唯一**的机读落点。

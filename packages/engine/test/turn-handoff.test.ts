@@ -5,13 +5,14 @@
  * 以及 06-Q89 暂按：抓漏喊罚不到牌时 `legalActions` 不给这条抓（`catchLands`）。
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions } from "../src/index.ts";
+import { applyAction, legalActions, statusIdsOf, topWindow } from "../src/index.ts";
 import { card, ctx, ctxAfter, lcg, lobby, NOW, table } from "./helpers.ts";
-import type { Action, Board, GameState } from "../src/types.ts";
+import type { BoardPatch } from "./helpers.ts";
+import type { Action, GameState } from "../src/types.ts";
 
 const R7 = card("R", "7");
 const filler = (n: number) => Array.from({ length: n }, () => card("G", "9"));
-const wid = (s: GameState) => `w${s.version}:${s.pendingWindow!.type}`;
+const wid = (s: GameState) => `w${s.version}:${topWindow(s)!.windowType}`;
 const catchAt = (s: GameState, seat: number, target: number, ms: number) =>
   applyAction(s, { type: "catchUno", seat, target }, ctxAfter(ms));
 
@@ -72,8 +73,8 @@ describe("洗牌①取消与劫营：打断者/取消者不进回合，也没有
       playedPile: [R7],
       drawPile: filler(10),
     });
-    const opened = applyAction(s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx()).state;
-    expect(opened.pendingWindow?.type).toBe("shuffleCancel");
+    const opened = applyAction(s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", mode: "shuffle" }, ctx()).state;
+    expect(topWindow(opened)?.windowType).toBe("shuffleCancel");
     const cancelled = applyAction(
       opened,
       { type: "respond", seat: 2, windowId: wid(opened), choice: "cancel", cardIds: [c.id], chosenColor: "Y" },
@@ -89,7 +90,7 @@ describe("洗牌①取消与劫营：打断者/取消者不进回合，也没有
   });
 
   /** 3 人局：座位 0 出红 2，座位 2（座位 0 的上家）持劫营截走 → 回合从打断者的下家 = 座位 0 继续。 */
-  const raidBack = (over: Partial<Board> = {}) => {
+  const raidBack = (over: BoardPatch = {}) => {
     const r2 = card("R", "2");
     const raider = card("R", "2");
     const s = table([[r2, card("R", "9"), card("B", "4")], [card("Y", "3"), card("Y", "4")], [raider, card("B", "5")]], {
@@ -100,7 +101,7 @@ describe("洗牌①取消与劫营：打断者/取消者不进回合，也没有
       ...over,
     });
     const opened = applyAction(s, { type: "playCards", seat: 0, cardIds: [r2.id] }, ctx()).state;
-    expect(opened.pendingWindow?.type).toBe("interrupt");
+    expect(topWindow(opened)?.windowType).toBe("interrupt");
     const cut = applyAction(opened, { type: "respond", seat: 2, windowId: wid(opened), choice: "raid", cardIds: [raider.id] }, ctx());
     expect(cut.rejected).toBeUndefined();
     return cut;
@@ -124,13 +125,13 @@ describe("洗牌①取消与劫营：打断者/取消者不进回合，也没有
 
   it("同一条路径上回合末赋状态照给：八门①发动过的被打断者拿到五彩", () => {
     const cut = raidBack({ skills: ["spade-8", null, "diamond-10"], revealed: [true, false, true], usedOnce: [{ "1": true }, {}, {}] });
-    expect(cut.state.board!.statuses[0]).toEqual(["五彩"]);
+    expect(statusIdsOf(cut.state.board!, 0)).toEqual(["五彩"]);
   });
 });
 
 describe("06-Q89 暂按：罚不到牌的抓不给（catchLands）", () => {
   /** 座位 1 持 1 张没喊、不在自己回合 → catchable。牌堆由 over 决定。 */
-  const exposed = (over: Partial<Board>) =>
+  const exposed = (over: BoardPatch) =>
     table([[card("R", "3"), card("R", "4")], [card("Y", "1")], [card("Y", "2"), card("Y", "5")]], { playedPile: [R7], ...over });
   const offered = (s: GameState) => legalActions(s, 0).some((a) => a.type === "catchUno" && a.target === 1);
 
@@ -148,7 +149,7 @@ describe("06-Q89 暂按：罚不到牌的抓不给（catchLands）", () => {
       reshuffles: 2,
     });
     const opened = applyAction(s, { type: "playCards", seat: 0, cardIds: [p2.id] }, ctx()).state;
-    expect(opened.pendingWindow).toBeDefined();
+    expect(topWindow(opened)).toBeDefined();
     expect(legalActions(opened, 1).some((a) => a.type === "catchUno" && a.target === 2)).toBe(false);
   });
 
@@ -177,7 +178,7 @@ describe("06-Q89 暂按：罚不到牌的抓不给（catchLands）", () => {
             expect(applyAction(s, a, ctxAfter(5_000, lcg(seed))).rejected, `seed ${seed} step ${step}`).toBeUndefined();
             checked++;
           }
-        const actor = s.pendingWindow?.actors[0] ?? s.board!.currentSeat;
+        const actor = topWindow(s)?.actors[0] ?? s.board!.currentSeat;
         // 推进用：出牌优先（不然随机游走一直摸牌，没人打到 1 张），其余随机起点依次试，
         // 第一条被接受的就走（需要补客户端选择的那几条被拒就跳过）
         const options = legalActions(s, actor).filter((a) => a.type !== "catchUno" && a.type !== "callUno");
@@ -191,7 +192,7 @@ describe("06-Q89 暂按：罚不到牌的抓不给（catchLands）", () => {
             return {
               ...a,
               ...(cards.some((c) => c.color === null) ? { chosenColor: s.board!.activeColor ?? "R" } : {}),
-              ...(cards.some((c) => c.face === "shuffle") ? { shuffleChoice: "drawDiscard" as const } : {}),
+              ...(cards.some((c) => c.face === "shuffle") ? { mode: "drawDiscard" as const } : {}),
             };
           })
           .map((a) => applyAction(s, a, ctx(rng)))
@@ -218,11 +219,105 @@ describe("近卫交牌：交完那一刻才交接回合，宽限给链首（01-U
     // 链上贡献要 ≥ 近卫的门槛：直接把链改成 2 段 +2（同 guard.test 的夹具口径）
     s = { ...s, board: { ...s.board!, punish: { initiator: 0, segments: [{ seat: 0, face: "+2", draw: 2, color: "R" }, { seat: 0, face: "+2", draw: 2, color: "R" }], total: 4 } } };
     const eaten = applyAction(s, { type: "respond", seat: 1, windowId: wid(s), choice: "accept" }, ctx()).state;
-    expect(eaten.pendingWindow?.type).toBe("handOver");
+    expect(topWindow(eaten)?.windowType).toBe("handOver");
     expect(eaten.board!.unoGrace).toBeUndefined();
     const given = applyAction(eaten, { type: "respond", seat: 1, windowId: wid(eaten), choice: "keep" }, ctx()).state;
     expect(given.board!.currentSeat).toBe(2);
     expect(given.board!.unoGrace?.seat).toBe(0);
     expect(catchAt(given, 2, 0, 0).rejected?.reason).toBe("uno_grace");
+  });
+});
+
+describe("叠链接管（stack）完整交接与 UNO 回归", () => {
+  it("叠链绕回座位 0 时，一次虚喊只罚一次（不双罚 +4 张）", () => {
+    const [p0a, p0b, p1, p2] = [card("R", "+2"), card("G", "+2"), card("Y", "+2"), card("B", "+2")];
+    let s = table(
+      [
+        [p0a, p0b, card("R", "9")],
+        [p1, card("Y", "5")],
+        [p2, card("B", "6")],
+      ],
+      { playedPile: [R7], drawPile: filler(30) },
+    );
+    // 座位 0 回合内虚喊，然后出 +2（剩 2 张）
+    s = applyAction(s, { type: "callUno", seat: 0 }, ctx()).state;
+    s = applyAction(s, { type: "playCards", seat: 0, cardIds: [p0a.id] }, ctx()).state;
+    // 座位 1 叠链 → 座位 0 离场并因虚喊罚摸一次（+2 张），unoThisTurn 清零
+    const stack1 = applyAction(s, { type: "respond", seat: 1, windowId: wid(s), choice: "stack" }, ctx());
+    expect(stack1.events.filter((e) => e.type === "unoMiscalled")).toHaveLength(1);
+    expect(stack1.state.board!.unoThisTurn).toEqual([false, false, false]);
+    s = applyAction(stack1.state, { type: "playCards", seat: 1, cardIds: [p1.id] }, ctx()).state;
+    // 座位 2 叠链并打出 +2
+    s = applyAction(s, { type: "respond", seat: 2, windowId: wid(s), choice: "stack" }, ctx()).state;
+    s = applyAction(s, { type: "playCards", seat: 2, cardIds: [p2.id] }, ctx()).state;
+    // 链绕回座位 0：座位 0 叠链并打出 +2 → 座位 1 吃下，不应再次触发座位 0 的 unoMiscalled
+    const stack0 = applyAction(s, { type: "respond", seat: 0, windowId: wid(s), choice: "stack" }, ctx());
+    expect(stack0.events.filter((e) => e.type === "unoMiscalled")).toHaveLength(0);
+    s = applyAction(stack0.state, { type: "playCards", seat: 0, cardIds: [p0b.id] }, ctx()).state;
+    const eaten = applyAction(s, { type: "respond", seat: 1, windowId: wid(s), choice: "accept" }, ctx());
+    expect(eaten.events.filter((e) => e.type === "unoMiscalled")).toHaveLength(0);
+  });
+
+  it("非当前回合玩家误按 callUno 不污染 unoThisTurn，之后叠链接管不触发幽灵罚摸", () => {
+    const [p0, p1] = [card("R", "+2"), card("Y", "+2")];
+    let s = table(
+      [
+        [p0, card("R", "9")],
+        [p1, card("Y", "5"), card("Y", "6")],
+        [card("B", "3"), card("B", "4")],
+      ],
+      { playedPile: [R7], drawPile: filler(30) },
+    );
+    // 座位 1 回合外持 3 张误按 callUno → syncUno 当场清 saidUno，且 unoThisTurn[1] 保持 false
+    s = applyAction(s, { type: "callUno", seat: 1 }, ctx()).state;
+    expect(s.board!.saidUno[1]).toBe(false);
+    expect(s.board!.unoThisTurn?.[1]).toBe(false);
+
+    s = applyAction(s, { type: "playCards", seat: 0, cardIds: [p0.id] }, ctx()).state;
+    s = applyAction(s, { type: "respond", seat: 1, windowId: wid(s), choice: "stack" }, ctx()).state;
+    s = applyAction(s, { type: "playCards", seat: 1, cardIds: [p1.id] }, ctx()).state;
+    const eaten = applyAction(s, { type: "respond", seat: 2, windowId: wid(s), choice: "accept" }, ctx());
+    expect(eaten.events.filter((e) => e.type === "unoMiscalled")).toHaveLength(0);
+  });
+
+  it("异议反弹回原 currentSeat 且其选择叠链：turn 递增触发完整回合末结算（八门五彩 / 虚喊 / 宽限）", () => {
+    const [p0a, p0b] = [card("R", "+2"), card("Y", "+2")];
+    let s = table(
+      [
+        [p0a, p0b, card("R", "9")],
+        [card("Y", "5"), card("Y", "6")],
+        [card("B", "3"), card("B", "4")],
+      ],
+      {
+        playedPile: [R7],
+        drawPile: filler(30),
+        skills: ["spade-8", "heart-8", null],
+        revealed: [true, true, false],
+        usedOnce: [{ "1": true }, {}, {}],
+      },
+    );
+    s = applyAction(s, { type: "callUno", seat: 0 }, ctx()).state;
+    s = applyAction(s, { type: "playCards", seat: 0, cardIds: [p0a.id] }, ctx()).state;
+    // 座位 1 异议反弹回座位 0
+    s = applyAction(s, { type: "respond", seat: 1, windowId: wid(s), choice: "dissent" }, ctx()).state;
+    expect(topWindow(s)?.actors).toEqual([0]);
+    expect(s.board!.currentSeat).toBe(0);
+    // 座位 0 叠链接管：虽然 currentSeat 仍为 0，但 turn+1 让 turnPassed 成立
+    const stacked = applyAction(s, { type: "respond", seat: 0, windowId: wid(s), choice: "stack" }, ctx());
+    expect(stacked.rejected).toBeUndefined();
+    expect(statusIdsOf(stacked.state.board!, 0)).toEqual(["五彩"]);
+    expect(stacked.events.some((e) => e.type === "unoMiscalled" && e.public.seat === 0)).toBe(true);
+    expect(stacked.state.board!.unoGrace?.seat).toBe(0);
+  });
+
+  it("dealing 阶段（抽 3 选 1）拒绝 callUno 与 catchUno，且不冻结 draft 窗口 id", () => {
+    const started = applyAction(
+      { ...lobby(3), config: { rulePack: "base", skillDraft: "draft3", engine: { handSize: 1 } } },
+      { type: "startGame", seat: 0 },
+      ctx(),
+    ).state;
+    expect(started.phase).toBe("dealing");
+    expect(applyAction(started, { type: "callUno", seat: 0 }, ctx()).rejected?.reason).toBe("wrong_phase");
+    expect(applyAction(started, { type: "catchUno", seat: 0, target: 1 }, ctx()).rejected?.reason).toBe("wrong_phase");
   });
 });

@@ -18,12 +18,12 @@
 import { liveDef } from "./live.ts";
 import { SKILL_DATA } from "./draw-passives.ts";
 import type { SkillData } from "./draw-passives.ts";
+import type { SkillEffect } from "./types.ts";
 import type { Board, Color, PunishChain } from "../types.ts";
 
 /**
- * `seat` 的专精色（没有则 undefined；V3 亮出、P9 封印由 `liveDef` 判）。**按定义找，不认技能 id**：
- * 有一条 `kind: on_reveal` + `modifies: [color_rule]` 的效果 = 这张牌亮出时要定色，
- * 定下来的那个色存在 `Board.chosen[技能 id]` 里（与吟游的歌声共用那个槽）。
+ * `seat` 的专精色（没有则 undefined；V3 亮出、P9 封印由 `liveDef` 判）。
+ * 按显式行为 `specialty_color` 查找，定下来的色存在 `Board.chosen[def.id]` 里。
  */
 export function specialtyColor(b: Board, seat: number, data: SkillData = SKILL_DATA): Color | undefined {
   const def = liveDef(b, seat, data);
@@ -31,9 +31,8 @@ export function specialtyColor(b: Board, seat: number, data: SkillData = SKILL_D
   return b.chosen?.[def.id]?.seat === seat ? (b.chosen[def.id].key as Color) : undefined;
 }
 
-/** 亮出时要定色的那条效果（同一形状在亮出钩子里也用一次）。 */
-export const definesColorAtReveal = (e: { kind?: string | null; modifies?: string[] }) =>
-  e.kind === "on_reveal" && !!e.modifies?.includes("color_rule");
+/** 专精♥9 亮出定色的显式行为：`specialty_color`。 */
+export const definesColorAtReveal = (e: Pick<SkillEffect, "behavior">) => e.behavior === "specialty_color";
 
 /**
  * 亮出那一刻取哪个色：**摸牌堆最底下那张有色的牌**（无色牌往上顺延）。

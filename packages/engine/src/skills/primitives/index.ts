@@ -34,9 +34,33 @@ export const primitives: ReadonlySet<string> = new Set<string>([
   "status_grant", // 条件满足即给某人一个状态（血棘♦2 的封印；03 §4 + 02 §2 压制层消费它）
 ]);
 
-export { DRAW_THEN_DISCARD, PROCEDURES, resolveDrawCount } from "./draw-modifier.ts";
-export type { DrawEventKind, DrawModifier, DrawProcedure, DrawRequest, DrawResolution } from "./draw-modifier.ts";
+export {
+  apnapDistance,
+  compareModifiers,
+  DRAW_THEN_DISCARD,
+  HAND_OVER,
+  priorityOfEffect,
+  PROCEDURES,
+  resolveDrawCount,
+} from "./draw-modifier.ts";
+export type {
+  DrawArbitrationContext,
+  DrawEventKind,
+  DrawModifier,
+  DrawModifierMeta,
+  DrawProcedure,
+  DrawRequest,
+  DrawResolution,
+} from "./draw-modifier.ts";
 export { gainMarks, markCount, spendMarks } from "./marks.ts";
 export { multiPlayAllowed, valueOverrideFor } from "./playability.ts";
 export type { ValueOverride } from "./playability.ts";
-export { canGrantStatus, grantStatus, hasStatus, removeStatus } from "./statuses.ts";
+export { isStatusId, STATUS_IDS, STATUS_REGISTRY } from "./status-registry.ts";
+export type {
+  StatusExclusiveGroup, StatusExpiry, StatusId, StatusInstance, StatusLiftTrigger, StatusSpec,
+} from "./status-registry.ts";
+export {
+  applyStatusGrant, canGrantStatus, getStatus, grantStatus, hasStatus, liftStatusesOnTrigger,
+  RAINBOW, removeStatus, SEALED, statusIdsOf, statusSourceOf, statusTargetsBy,
+} from "./statuses.ts";
+export type { GrantStatusOptions, GrantStatusResult, LiftStatusesResult } from "./statuses.ts";

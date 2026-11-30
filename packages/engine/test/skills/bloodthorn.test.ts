@@ -2,9 +2,10 @@
 // 规则：01-P8（仅链首）、01-P9（效果全关、原样恢复）、01-P14（含被动、先于摸牌数计算、
 // 两条解除条件）、01-P15（被动触发，不算单体）、04 ♦2、06-Q36/Q38/Q41/Q54/Q56。
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions, projectView } from "../../src/index.ts";
+import { applyAction, legalActions, projectView, statusIdsOf, statusSourceOf, topWindow, topWindowOf } from "../../src/index.ts";
 import { applySeal } from "../../src/actions/bloodthorn.ts";
 import { card, ctx, roll, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 import type { Action, Board, Card, GameState } from "../../src/types.ts";
 
 const R7 = card("R", "7");
@@ -12,14 +13,14 @@ const R7 = card("R", "7");
 const deck = () => Array.from({ length: 30 }, () => card("G", "9"));
 
 /** 3 人局：座位 0 持血棘并已亮出，座位 1 持恩惠并已亮出（Q36 的那对冤家）。 */
-const seated = (over: Partial<Board> = {}, hands?: Card[][], state: Partial<GameState> = {}) =>
+const seated = (over: BoardPatch = {}, hands?: Card[][], state: Partial<GameState> = {}) =>
   table(
     hands ?? [[card("R", "+2")], [card("R", "+2"), card("R", "5")], [card("R", "+2")]],
     { skills: ["diamond-2", "heart-1", null], revealed: [true, true, false], playedPile: [R7], drawPile: deck(), ...over },
     state,
   );
 
-const wid = (s: GameState) => `w${s.version}:${s.pendingWindow!.type}`;
+const wid = (s: GameState) => `w${s.version}:${topWindow(s)!.windowType}`;
 const play = (s: GameState, seat: number, id: string, extra: Record<string, unknown> = {}) =>
   applyAction(s, { type: "playCards", seat, cardIds: [id], ...extra } as Action, ctx());
 const respond = (s: GameState, seat: number, choice: string) =>
@@ -27,6 +28,9 @@ const respond = (s: GameState, seat: number, choice: string) =>
 const activate = (s: GameState, seat: number, effectKey: string, rng = roll(1)) =>
   applyAction(s, { type: "activateSkill", seat, effectKey }, ctx(rng));
 const hand = (s: GameState, seat: number) => s.board!.hands[seat];
+
+const sealedByOf = (b: Board) => b.statuses.map((_s, i) => statusSourceOf(b, i, "封印"));
+const allStatusIds = (b: Board) => b.statuses.map((_s, i) => statusIdsOf(b, i));
 
 // ------------------------------------------------------------ 封印（被动）
 
@@ -37,8 +41,8 @@ describe("血棘 封印的落地（01-P8/P14）", () => {
     const eaten = respond(opened.state, 1, "accept");
     const b = eaten.state.board!;
 
-    expect(b.statuses[1]).toEqual(["封印"]);
-    expect(b.sealedBy).toEqual([null, 0, null]);
+    expect(statusIdsOf(b, 1)).toEqual(["封印"]);
+    expect(sealedByOf(b)).toEqual([null, 0, null]);
     // 手牌 2 张 − 打出 0 + 摸 2 = 4；恩惠若还活着只会摸 1（2 − 2 → 至少 1）
     expect(b.hands[1]).toHaveLength(4);
     // 事件顺序就是时序：封印在摸牌之前
@@ -55,8 +59,8 @@ describe("血棘 封印的落地（01-P8/P14）", () => {
     const eaten = respond(chained, 1, "accept").state;
 
     expect(eaten.board!.punish).toBeUndefined();
-    expect(eaten.board!.statuses[1]).toEqual([]);
-    expect(eaten.board!.sealedBy ?? [null, null, null]).toEqual([null, null, null]);
+    expect(statusIdsOf(eaten.board!, 1)).toEqual([]);
+    expect(sealedByOf(eaten.board!)).toEqual([null, null, null]);
     // 4 张 − 恩惠 2 = 2：被动没被关掉
     expect(eaten.board!.hands[1]).toHaveLength(2 + 2);
   });
@@ -74,8 +78,8 @@ describe("血棘 封印的落地（01-P8/P14）", () => {
     const eaten = respond(cPlayed, 0, "accept");
 
     expect(eaten.rejected).toBeUndefined();
-    expect(eaten.state.board!.statuses).toEqual([[], [], []]);
-    expect(eaten.state.board!.sealedBy ?? [null, null, null]).toEqual([null, null, null]);
+    expect(allStatusIds(eaten.state.board!)).toEqual([[], [], []]);
+    expect(sealedByOf(eaten.state.board!)).toEqual([null, null, null]);
     expect(eaten.events.map((e) => e.type)).toEqual(["punishAccepted", "cardsDrawn"]);
   });
 
@@ -90,8 +94,8 @@ describe("血棘 封印的落地（01-P8/P14）", () => {
   it("被别人封着的血棘者链首打出 +2：这一打先解了自己的封（P14），封印照常落地", () => {
     const s = seated({ statuses: [["封印"], [], []], sealedBy: [2, null, null] });
     const eaten = respond(play(s, 0, hand(s, 0)[0].id).state, 1, "accept").state;
-    expect(eaten.board!.statuses).toEqual([[], ["封印"], []]);
-    expect(eaten.board!.sealedBy).toEqual([null, 0, null]);
+    expect(allStatusIds(eaten.board!)).toEqual([[], ["封印"], []]);
+    expect(sealedByOf(eaten.board!)).toEqual([null, 0, null]);
   });
 
   // 上一条是「被封着的血棘者」在出牌路径上唯一到得了的情形（链首一打出就解封）。
@@ -103,14 +107,14 @@ describe("血棘 封印的落地（01-P8/P14）", () => {
 });
 
 describe("血棘 封印的解除（01-P14，先到先解）", () => {
-  it("解除①：血棘者另封新目标 → 旧目标解封（statuses 与 sealedBy 双清）", () => {
+  it("解除①：血棘者另封新目标 → 旧目标解封（结构化状态原子顶替）", () => {
     // 逆时针：座位 0 的下家是座位 2，所以这一次封的是新目标
     const s = seated({ direction: -1, statuses: [[], ["封印"], []], sealedBy: [null, 0, null] });
     const eaten = respond(play(s, 0, hand(s, 0)[0].id).state, 2, "accept");
     const b = eaten.state.board!;
 
-    expect(b.statuses).toEqual([[], [], ["封印"]]);
-    expect(b.sealedBy).toEqual([null, null, 0]);
+    expect(allStatusIds(b)).toEqual([[], [], ["封印"]]);
+    expect(sealedByOf(b)).toEqual([null, null, 0]);
     expect(eaten.events.filter((e) => e.type === "sealLifted").map((e) => e.public)).toEqual([
       { seat: 1, reason: "replaced" },
     ]);
@@ -120,8 +124,8 @@ describe("血棘 封印的解除（01-P14，先到先解）", () => {
     const s = seated({ currentSeat: 1, statuses: [[], ["封印"], []], sealedBy: [null, 0, null] });
     const played = play(s, 1, hand(s, 1)[0].id);
 
-    expect(played.state.board!.statuses[1]).toEqual([]);
-    expect(played.state.board!.sealedBy).toEqual([null, null, null]);
+    expect(statusIdsOf(played.state.board!, 1)).toEqual([]);
+    expect(sealedByOf(played.state.board!)).toEqual([null, null, null]);
     // 解封排在这次出牌的其余结算之前
     expect(played.events.map((e) => e.type)).toEqual(["sealLifted", "cardPlayed", "punishWindowOpened"]);
     expect(played.events[0].public).toEqual({ seat: 1, reason: "initiated" });
@@ -142,8 +146,8 @@ describe("血棘 封印的解除（01-P14，先到先解）", () => {
     const played = play(s, 1, p4.id, { chosenColor: "R" });
 
     expect(played.rejected).toBeUndefined();
-    expect(played.state.board!.statuses[1]).toEqual(["封印"]);
-    expect(played.state.board!.sealedBy).toEqual([null, 0, null]);
+    expect(statusIdsOf(played.state.board!, 1)).toEqual(["封印"]);
+    expect(sealedByOf(played.state.board!)).toEqual([null, 0, null]);
   });
 
   it("P9：解封后原样恢复——恩惠立刻重新减免下一条（无血棘的）惩罚链", () => {
@@ -153,7 +157,7 @@ describe("血棘 封印的解除（01-P14，先到先解）", () => {
     // 回合转到座位 2：它没有血棘，链首指向座位 1
     const eaten = respond(play(lifted, 2, hand(lifted, 2)[0].id).state, 1, "accept").state;
 
-    expect(eaten.board!.statuses[1]).toEqual([]);
+    expect(statusIdsOf(eaten.board!, 1)).toEqual([]);
     // 恩惠回来了：2 − 2 → 至少 1，只摸 1 张
     expect(eaten.board!.hands[1]).toHaveLength(1 + 1);
   });
@@ -187,7 +191,7 @@ describe("被封印的人（01-P9：效果全关）", () => {
 // ------------------------------------------------------------ ① 掷骰放血
 
 describe("血棘① 掷骰放血（04 ♦2 补齐）", () => {
-  const drained = (over: Partial<Board> = {}, rng = roll(2)) =>
+  const drained = (over: BoardPatch = {}, rng = roll(2)) =>
     activate(seated({ statuses: [[], ["封印"], []], sealedBy: [null, 0, null], ...over }), 0, "1", rng);
 
   it("掷 2 → 被封者摸 2；他亮着的恩惠已被封，减不掉（双重否定）", () => {
@@ -233,8 +237,8 @@ describe("血棘① 掷骰放血（04 ♦2 补齐）", () => {
     });
     const rolled = activate(s, 0, "1", roll(2));
     // 场上有强袭 → 骰子先挂起，摸牌等窗口结完
-    expect(rolled.state.pendingWindow!.type).toBe("diceTakeover");
-    expect(rolled.state.pendingDice).toMatchObject({ reason: "bloodthorn-drain", values: [2] });
+    expect(topWindow(rolled.state)!.windowType).toBe("diceTakeover");
+    expect(topWindowOf(rolled.state, "diceTakeover")!.publicContext).toMatchObject({ reason: "bloodthorn-drain", values: [2] });
     expect(hand(rolled.state, 1)).toHaveLength(2);
 
     const taken = applyAction(
@@ -243,7 +247,7 @@ describe("血棘① 掷骰放血（04 ♦2 补齐）", () => {
       ctx(roll(0)),
     );
     expect(taken.rejected).toBeUndefined();
-    expect(taken.state.pendingWindow).toBeUndefined();
+    expect(topWindow(taken.state)).toBeUndefined();
     // 接管者重掷出 0 → 被封者一张都不摸（原掷的 2 作废）
     expect(hand(taken.state, 1)).toHaveLength(2);
     expect(taken.events.map((e) => e.type)).toEqual(["diceRolled", "cardsDrawn"]);
@@ -263,15 +267,11 @@ describe("血棘① 掷骰放血（04 ♦2 补齐）", () => {
 describe("血棘 的快照投影", () => {
   const sealed = seated({ statuses: [[], ["封印"], []], sealedBy: [null, 0, null] });
 
-  it("封印是公开状态：各视角一致", () => {
-    for (const viewer of [0, 1, 2])
-      expect(projectView(sealed, viewer).players.map((p) => p.statuses)).toEqual([[], ["封印"], []]);
-  });
-
-  // 2026-08-02 改判：「谁封的我」进快照。`sealed` 事件的 public payload 一直带 `by`，
-  // 行动记录早就在渲染「被老白封印了技能」——瞒着它只是让 UI 写不出 01-P14 的解封条件。
-  it("「谁封的我」是公开信息：各视角一致", () => {
-    for (const viewer of [0, 1, 2])
-      expect(projectView(sealed, viewer).players.map((p) => p.sealedBy)).toEqual([null, 0, null]);
+  it("封印与施加者信息通过结构化 statuses 直接公开：各视角一致", () => {
+    for (const viewer of [0, 1, 2]) {
+      const players = projectView(sealed, viewer).players;
+      expect(players.map((p) => p.statuses)).toEqual([[], [{ id: "封印", bySeat: 0 }], []]);
+      for (const p of players) expect("sealedBy" in p).toBe(false);
+    }
   });
 });

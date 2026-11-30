@@ -214,13 +214,16 @@ describe("接线：每一次摸牌都过层级", () => {
     };
     const state = table([[], [], []], { drawPile: pile(30), punish: chain, currentSeat: 0 }, {
       phase: "afterPlay",
-      pendingWindow: {
-        type: "punishStack",
+      resolutionStack: [{
+        kind: "window",
+        windowType: "punishStack",
         actors: [0],
         deadline: "2026-07-28T12:00:30.000Z",
         defaultChoice: "accept",
         resume: "play",
-      },
+        publicContext: { total: chain.total },
+        privateContext: {},
+      }],
     });
     const r = applyAction(state, { type: "respond", seat: 0, windowId: "w10:punishStack", choice: "accept" }, ctx());
     expect(r.rejected).toBeUndefined();

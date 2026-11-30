@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAction } from "../src/index.ts";
+import { applyAction, topWindow } from "../src/index.ts";
 import { isPlayable } from "../src/legal.ts";
 import { card, ctx, table } from "./helpers.ts";
 
@@ -113,7 +113,7 @@ describe("playCards", () => {
     const s = table([[last], [card("Y", "1")], [card("Y", "2")]], { playedPile: [R7] });
     const r = applyAction(s, { type: "playCards", seat: 0, cardIds: [last.id] }, ctx());
     expect(r.state.board!.punish?.total).toBe(2);
-    expect(r.state.pendingWindow?.actors).toEqual([1]);
+    expect(topWindow(r.state)?.actors).toEqual([1]);
   });
 
   it("U5: the cost card is not a punishment, so it is drawn even mid-chain", () => {

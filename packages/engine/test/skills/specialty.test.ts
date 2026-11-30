@@ -12,18 +12,19 @@
  * 另钉一条**没有**的：专精不带并列♥4 的多打权利（#15-4）。
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions, projectView } from "../../src/index.ts";
+import { applyAction, legalActions, projectView, statusIdsOf } from "../../src/index.ts";
 import { canGrantStatus, grantStatus } from "../../src/skills/primitives/statuses.ts";
 import { punishBase, specialtyColor } from "../../src/skills/specialty.ts";
 import { card, ctx, table } from "../helpers.ts";
-import type { Board, Card, Color, GameState, PunishChain } from "../../src/types.ts";
+import type { BoardPatch } from "../helpers.ts";
+import type { Card, Color, GameState, PunishChain } from "../../src/types.ts";
 
 const R7 = card("R", "7");
 /** 牌堆：底下那张定专精色，所以要能指定。 */
 const pileWithBottom = (bottom: Card, n = 20) => [...Array.from({ length: n }, () => card("G", "9")), bottom];
 
 /** 座位 0 持有专精（`revealed` 决定亮没亮）；`color` 直接把专精色摆好。 */
-const seated = (over: Partial<Board> = {}, hand: Card[] = [card("R", "3"), card("B", "8")]): GameState =>
+const seated = (over: BoardPatch = {}, hand: Card[] = [card("R", "3"), card("B", "8")]): GameState =>
   table([hand, [card("Y", "1")], [card("Y", "2")]], {
     playedPile: [R7],
     drawPile: pileWithBottom(card("B", "5")),
@@ -32,7 +33,7 @@ const seated = (over: Partial<Board> = {}, hand: Card[] = [card("R", "3"), card(
     ...over,
   });
 /** 已亮出且专精色 = `color`。 */
-const withColor = (color: Color, over: Partial<Board> = {}, hand?: Card[]) =>
+const withColor = (color: Color, over: BoardPatch = {}, hand?: Card[]) =>
   seated({ chosen: { "heart-9": { key: color, seat: 0 } }, ...over }, hand);
 
 const chainOf = (segs: { face: "+2" | "+4"; color: Color | null; draw?: number }[]): PunishChain => ({
@@ -44,9 +45,16 @@ const facing = (s: GameState, victim: number, chain: PunishChain): GameState => 
   ...s,
   phase: "play",
   board: { ...s.board!, punish: chain, currentSeat: 1 },
-  pendingWindow: {
-    type: "punishStack", actors: [victim], deadline: "2026-07-28T12:00:30.000Z", defaultChoice: "accept", resume: "play",
-  },
+  resolutionStack: [{
+    kind: "window",
+    windowType: "punishStack",
+    actors: [victim],
+    deadline: "2026-07-28T12:00:30.000Z",
+    defaultChoice: "accept",
+    resume: "play",
+    publicContext: { total: chain.total },
+    privateContext: {},
+  }],
 });
 const eat = (s: GameState, seat: number) =>
   applyAction(s, { type: "respond", seat, windowId: `w${s.version}:punishStack`, choice: "accept" }, ctx());
@@ -185,8 +193,8 @@ describe("④ 变色牌只能选你的色 + 免疫五彩", () => {
     });
     // 座位 1（八门）打出红 4 交回合 → 他自己获五彩，座位 0 不受影响
     const r = applyAction(s, { type: "playCards", seat: 1, cardIds: [s.board!.hands[1][0].id] }, ctx());
-    expect(r.state.board!.statuses[1]).toEqual(["五彩"]);
-    expect(r.state.board!.statuses[0]).toEqual([]);
+    expect(statusIdsOf(r.state.board!, 1)).toEqual(["五彩"]);
+    expect(statusIdsOf(r.state.board!, 0)).toEqual([]);
   });
 });
 

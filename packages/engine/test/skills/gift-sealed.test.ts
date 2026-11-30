@@ -9,13 +9,14 @@
  * - 封印期间没亮出的神授，手牌 ≥10 也亮不出来
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions } from "../../src/index.ts";
+import { applyAction, legalActions, popWindow, statusIdsOf, statusSourceOf, topWindow } from "../../src/index.ts";
 import { card, ctx, table } from "../helpers.ts";
-import type { Action, Board, Card, GameState } from "../../src/types.ts";
+import type { BoardPatch } from "../helpers.ts";
+import type { Action, Card, GameState } from "../../src/types.ts";
 
 const R7 = card("R", "7");
 const deck = () => Array.from({ length: 40 }, () => card("G", "9"));
-const wid = (s: GameState) => `w${s.version}:${s.pendingWindow!.type}`;
+const wid = (s: GameState) => `w${s.version}:${topWindow(s)!.windowType}`;
 const play = (s: GameState, seat: number, id: string, extra: Record<string, unknown> = {}) =>
   applyAction(s, { type: "playCards", seat, cardIds: [id], ...extra } as Action, ctx());
 const respond = (s: GameState, seat: number, choice: string) =>
@@ -26,9 +27,8 @@ const STUCK = () => [card("B", "3"), card("Y", "9"), card("G", "4")];
 
 /** 轮到 `seat`、牌顶红 7、手上一张都接不上。链、窗口、摸到可打一概清掉。 */
 const stuckTurn = (s: GameState, seat: number): GameState => ({
-  ...s,
+  ...popWindow(s),
   phase: "turnStart",
-  pendingWindow: undefined,
   board: {
     ...s.board!,
     currentSeat: seat,
@@ -78,7 +78,7 @@ describe("谁当链首才封印：伤逝 / 八门 不会让神授失灵（01-P8�
   ])("$who → 神授吃下，封印 = $sealed；之后无牌可出给不给结束回合与之相反", ({ from, sealed }) => {
     const r = chainIntoGift(from);
     expect(r.rejected).toBeUndefined();
-    expect(r.state.board!.statuses[3]).toEqual(sealed ? ["封印"] : []);
+    expect(statusIdsOf(r.state.board!, 3)).toEqual(sealed ? ["封印"] : []);
     const stuck = stuckTurn(r.state, 3);
     expect(has(stuck, 3, "endTurn")).toBe(!sealed);
     expect(applyAction(stuck, { type: "endTurn", seat: 3 }, ctx()).rejected?.reason).toBe(
@@ -89,7 +89,7 @@ describe("谁当链首才封印：伤逝 / 八门 不会让神授失灵（01-P8�
 
 describe("封印期间：神授关着，直到两条解除条件之一（01-P14）", () => {
   /** 3 人局：0 血棘 / 1 神授（已被 0 封着）/ 2 无技能。 */
-  const sealed = (hands: Card[][], over: Partial<Board> = {}): GameState =>
+  const sealed = (hands: Card[][], over: BoardPatch = {}): GameState =>
     table(hands, {
       skills: ["diamond-2", "heart-5", null],
       revealed: [true, true, false],
@@ -112,8 +112,8 @@ describe("封印期间：神授关着，直到两条解除条件之一（01-P14�
 
     expect(eaten.rejected).toBeUndefined();
     expect(eaten.events.map((e) => e.type)).not.toContain("sealLifted");
-    expect(eaten.state.board!.statuses[1]).toEqual(["封印"]);
-    expect(eaten.state.board!.sealedBy).toEqual([null, 0, null]);
+    expect(statusIdsOf(eaten.state.board!, 1)).toEqual(["封印"]);
+    expect(statusSourceOf(eaten.state.board!, 1, "封印")).toBe(0);
     expect(has(stuckTurn(eaten.state, 1), 1, "endTurn")).toBe(false);
   });
 
@@ -125,7 +125,7 @@ describe("封印期间：神授关着，直到两条解除条件之一（01-P14�
     const r = play(s, 1, p4.id, { chosenColor: "R" });
     expect(r.rejected).toBeUndefined();
     expect(r.events[0]).toMatchObject({ type: "sealLifted", public: { seat: 1, reason: "initiated" } });
-    expect(r.state.board!.statuses[1]).toEqual([]);
+    expect(statusIdsOf(r.state.board!, 1)).toEqual([]);
     expect(has(stuckTurn(r.state, 1), 1, "endTurn")).toBe(true);
   });
 
@@ -144,8 +144,8 @@ describe("封印期间：神授关着，直到两条解除条件之一（01-P14�
     const r = play(drew.state, 1, drawn!.id);
     expect(r.rejected).toBeUndefined();
     expect(r.events[0]).toMatchObject({ type: "sealLifted", public: { seat: 1, reason: "initiated" } });
-    expect(r.state.board!.statuses[1]).toEqual([]);
-    expect(r.state.board!.sealedBy).toEqual([null, null, null]);
+    expect(statusIdsOf(r.state.board!, 1)).toEqual([]);
+    expect(statusSourceOf(r.state.board!, 1, "封印")).toBeNull();
   });
 
   it("没亮出又被封：手牌 ≥10 也拿不到「亮出技能」；没被封的同一手牌就有（对照）", () => {
@@ -153,7 +153,7 @@ describe("封印期间：神授关着，直到两条解除条件之一（01-P14�
     const s = sealed([[card("B", "1")], ten(), [card("B", "2")]], { currentSeat: 1, revealed: [true, false, false] });
     expect(has(s, 1, "revealSkill")).toBe(false);
 
-    const free: GameState = { ...s, board: { ...s.board!, statuses: [[], [], []], sealedBy: [null, null, null] } };
+    const free: GameState = { ...s, board: { ...s.board!, statuses: [[], [], []] } };
     expect(has(free, 1, "revealSkill")).toBe(true);
   });
 });

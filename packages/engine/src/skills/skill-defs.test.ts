@@ -2,9 +2,12 @@
 // 迁移里的 seed 必须内嵌同一份 JSON。任一处手改（双源漂移）都在这里红。
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { build, checkAfterUsed, ENUMS, outPath, parseFence, toEffect } from '../../../../scripts/gen-skill-defs.ts';
+import {
+  build, checkAfterUsed, ENUMS, outPath, parseFence, PRIORITY_TIERS as GEN_PRIORITY_TIERS, toEffect,
+} from '../../../../scripts/gen-skill-defs.ts';
+import { PRIORITY_TIERS as ENGINE_PRIORITY_TIERS } from './primitives/draw-modifier.ts';
 import { skillDefs } from './registry.ts';
-import type { RevealWindow, SkillEffect, SkillEffectKind, SkillWindow } from './types.ts';
+import type { RevealWindow, SkillBehavior, SkillEffect, SkillEffectKind, SkillWindow } from './types.ts';
 
 const built = build();
 const committed = (k: 'json' | 'sql') => readFileSync(outPath(k), 'utf8');
@@ -68,6 +71,35 @@ describe('取值白名单与联合类型同步', () => {
   const ONCE: Record<NonNullable<SkillEffect['once']>, true> = {
     once: true, once_per_player: true, per_player_count: true, unlimited: true,
   };
+  const BEHAVIORS: Record<SkillBehavior, true> = {
+    card_value_boost: true,
+    multi_play: true,
+    waive_draw_obligation: true,
+    dissent_bounce: true,
+    dissent_gain: true,
+    dissent_spend: true,
+    specialty_color: true,
+    damnation_roll: true,
+    assault_dice: true,
+    dice_takeover: true,
+    seal_on_punish: true,
+    bloodthorn_drain: true,
+    soul_harvest: true,
+    soul_skip: true,
+    raid_interrupt: true,
+    farstar_stack: true,
+    steadfast_cycle: true,
+    alliance_pair: true,
+    alliance_swap: true,
+    alliance_draw_offer: true,
+    eight_gates_draw: true,
+    turn_end_status_grant: true,
+    steal_dice: true,
+    steal_swap: true,
+    final_card_relax: true,
+    bard_sing: true,
+    global_color_lock: true,
+  };
 
   it.each([
     ['kind', KINDS],
@@ -75,8 +107,22 @@ describe('取值白名单与联合类型同步', () => {
     ['reveal_window', REVEAL_WINDOWS],
     ['targeting', TARGETING],
     ['once', ONCE],
+    ['behavior', BEHAVIORS],
   ] as const)('%s 的白名单与联合逐值相同', (field, table) => {
     expect(ENUMS[field]).toEqual(keysOf(table));
+  });
+
+  it('behavior 拒绝未知枚举值，mark 原样透传并拒绝非字符串', () => {
+    const parse = (effect: string) => {
+      const doc = parseFence(`id: diamond-3\nstructured: true\neffects:\n  - key: 1\n${effect}`, '围栏块');
+      return (doc.effects as Record<string, unknown>[]).map((e) => toEffect(e, '围栏块', true));
+    };
+    expect(parse('    behavior: soul_harvest\n    mark: 魂')[0]).toMatchObject({
+      behavior: 'soul_harvest',
+      mark: '魂',
+    });
+    expect(() => parse('    behavior: no_such_behavior')).toThrow(/取值表/);
+    expect(() => parse('    mark: [魂]')).toThrow(/mark 必须是非空字符串/);
   });
 });
 
@@ -246,5 +292,61 @@ describe('after_used 的两条约束', () => {
   it('标在主动上 → 炸（发动路径不经 liveDef）', () => {
     const other = { key: '2', kind: 'active', once: 'unlimited', after_used: '1' } as E;
     expect(() => checkAfterUsed([once, other], 'x')).toThrow(/不能标 after_used/);
+  });
+});
+
+// 02 §6 的 `priority` 分级制度与生成器解析守门
+describe('冲突优先级 priority 解析与分级制度（02-methodology §6）', () => {
+  const parse = (effectLines: string) => {
+    const doc = parseFence(`id: diamond-2\nstructured: true\neffects:\n  - key: 1\n${effectLines}`, '围栏块');
+    return (doc.effects as Record<string, unknown>[]).map((e) => toEffect(e, '围栏块', true));
+  };
+
+  it('生成器与引擎的 PRIORITY_TIERS 分级表逐项同步', () => {
+    expect(GEN_PRIORITY_TIERS).toEqual(ENGINE_PRIORITY_TIERS);
+    expect(GEN_PRIORITY_TIERS).toEqual({
+      low: -10,
+      normal: 0,
+      elevated: 1,
+      high: 10,
+      override: 50,
+      absolute: 100,
+    });
+  });
+
+  it('支持显式正/零/负整数，并把命名分级归一化为对应整数', () => {
+    expect(parse('    priority: 10')[0].priority).toBe(10);
+    expect(parse('    priority: 0')[0].priority).toBe(0);
+    expect(parse('    priority: -5')[0].priority).toBe(-5);
+    expect(parse('    priority: 25')[0].priority).toBe(25);
+
+    for (const [tier, expected] of Object.entries(GEN_PRIORITY_TIERS)) {
+      expect(parse(`    priority: ${tier}`)[0].priority, `tier ${tier}`).toBe(expected);
+    }
+  });
+
+  it('向后兼容布尔值 true/false、显式留空 null 与省略 undefined', () => {
+    expect(parse('    priority: true')[0].priority).toBe(true);
+    expect(parse('    priority: false')[0].priority).toBe(false);
+    expect(parse('    priority:')[0].priority).toBeNull();
+    expect(parse('    kind: passive')[0].priority).toBeUndefined();
+  });
+
+  it('拒绝非法 priority（未知字符串、浮点数、数组、映射）', () => {
+    expect(() => parse('    priority: ultra')).toThrow(/priority = 「ultra」无效/);
+    expect(() => parse('    priority: 1.5')).toThrow(/priority = 「1.5」无效/);
+    expect(() => parse('    priority: [1]')).toThrow(/不能是数组或映射/);
+    expect(() => parse('    priority: { L1: 1 }')).toThrow(/不能是数组或映射/);
+  });
+
+  it('仅对 priority 字段做整数解析：key / option_of / after_used 仍严格保持字符串', () => {
+    const [e] = parse('    priority: 50\n    option_of: 1\n    after_used: 2');
+    expect(typeof e.key).toBe('string');
+    expect(e.key).toBe('1');
+    expect(typeof e.option_of).toBe('string');
+    expect(e.option_of).toBe('1');
+    expect(typeof e.after_used).toBe('string');
+    expect(e.after_used).toBe('2');
+    expect(e.priority).toBe(50);
   });
 });

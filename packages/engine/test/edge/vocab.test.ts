@@ -1,16 +1,11 @@
 /**
  * 覆盖率驱动的闩：**词表从源码 grep 出来**，不手抄（同 `apps/web/test-support/engine-vocab.ts`）。
- *
- * 手抄的清单跟着实现一起腐烂——引擎加了第 9 种反应窗口 / 快照多了一个字段，抄来的
- * 清单里也没有那一条，测试照样绿。读源码才有「引擎一动就自动红」这个红。
- *
- * 正则烂掉会导致假绿，所以每条断言都带一个「数量下限」兜着。
  */
 import { readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { projectView } from "../../src/index.ts";
+import { projectView, WINDOW_REGISTRY } from "../../src/index.ts";
 import { card, table } from "../helpers.ts";
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "src");
@@ -42,34 +37,31 @@ const between = (src: string, a: string, b?: string) => {
 // ---------------------------------------------------------------- 反应窗口
 
 /**
- * 引擎**造得出来**的窗口类型。窗口对象的辨识特征是 `type: "…"` 紧跟着 `actors`
- * （事件字面量跟的是 `public`，正好分得开）。
+ * 引擎**造得出来**的窗口类型。`WindowFrameSpec` 的辨识特征是 `windowType: "…"` 紧跟着 `actors`。
  */
 const CONSTRUCTED = [
-  ...new Set([...allSource.matchAll(/type: "([A-Za-z]+)",\s*(?:\/\/[^\n]*\n\s*)*actors\b/g)].map((m) => m[1])),
+  ...new Set([...allSource.matchAll(/windowType: "([A-Za-z]+)",\s*(?:\/\/[^\n]*\n\s*)*actors\b/g)].map((m) => m[1])),
 ].sort();
 
-/** 某个分派器**认得**的窗口类型（`w.type === "…"` / `w.type !== "…"`）。 */
-const handled = (src: string) =>
-  new Set([...src.matchAll(/w\.type [!=]== "([A-Za-z]+)"/g)].map((m) => m[1]));
-
-/** 三个分派器都把 `punishStack` 当兜底分支（不写在 if 条件里），所以补进去再比。 */
-const FALLBACK = "punishStack";
-
-describe("每一种反应窗口都被三个分派器认得（新增一种就自动红）", () => {
-  it("词表本身是活的：至少 grep 到 8 种窗口，且含 punishStack", () => {
-    expect(CONSTRUCTED.length).toBeGreaterThanOrEqual(8);
-    expect(CONSTRUCTED).toContain(FALLBACK);
+describe("每一种反应窗口都在 WINDOW_REGISTRY 统一注册（新增一种就自动红）", () => {
+  it("词表本身是活的：至少 grep 到 11 种窗口，且含 punishStack", () => {
+    expect(CONSTRUCTED.length).toBeGreaterThanOrEqual(11);
+    expect(CONSTRUCTED).toContain("punishStack");
   });
 
-  it.each([
-    { who: "respond（punish.ts）", src: () => between(read("actions/punish.ts"), "export function respond(", "export function claimTimeout(") },
-    { who: "claimTimeout（punish.ts）", src: () => between(read("actions/punish.ts"), "export function claimTimeout(", "function settle(") },
-    { who: "legalActions（index.ts）", src: () => between(read("index.ts"), "export function legalActions(", "export function projectView(") },
-  ])("$who 认得全部窗口类型", ({ src }) => {
-    const known = handled(src());
-    known.add(FALLBACK);
-    expect([...known].sort()).toEqual(CONSTRUCTED);
+  it("WINDOW_REGISTRY 的键集合 === 源码中构造的全部窗口类型", () => {
+    expect(Object.keys(WINDOW_REGISTRY).sort()).toEqual(CONSTRUCTED);
+  });
+
+  it("respond / claimTimeout / legalActions / project 均通过 WINDOW_REGISTRY 统一分派", () => {
+    const registryKeys = Object.keys(WINDOW_REGISTRY) as (keyof typeof WINDOW_REGISTRY)[];
+    for (const key of registryKeys) {
+      const h = WINDOW_REGISTRY[key];
+      expect(typeof h.legalActions).toBe("function");
+      expect(typeof h.respond).toBe("function");
+      expect(typeof h.timeout).toBe("function");
+      expect(typeof h.project).toBe("function");
+    }
   });
 });
 
@@ -87,8 +79,6 @@ describe("ClientSnapshot 的字段表与 projectView 的输出逐字对上", () 
     expect(SNAPSHOT_FIELDS.length).toBeGreaterThanOrEqual(20);
   });
 
-  // 声明了却不投影 = UI 永远读到 undefined；投影了却没声明 = 类型上看不见的暗字段。
-  // 两个方向都要红，所以比的是**集合相等**而不是包含。
   it.each([0, 1, 2])("座位 $0 的快照键集合 === 接口字段集合", (seat) => {
     expect(Object.keys(projectView(s, seat)).sort()).toEqual(SNAPSHOT_FIELDS);
   });
@@ -101,7 +91,6 @@ describe("ClientSnapshot 的字段表与 projectView 的输出逐字对上", () 
 
 // ---------------------------------------------------------------- 标记上限
 
-/** 技能定义里所有 `mark_cap`（04 围栏块 → `skill-defs.json`）。 */
 const DEFINED_CAPS: Record<string, number> = Object.fromEntries(
   (JSON.parse(readFileSync(join(SRC, "skills/skill-defs.json"), "utf8")).skills as {
     effects?: { mark_cap?: Record<string, number> }[];

@@ -12,9 +12,10 @@
  * 4. V3 未亮出 / P9 被封印 → 整支不生效
  */
 import { describe, expect, it } from "vitest";
-import { applyAction } from "../../src/index.ts";
+import { applyAction, topWindow, topWindowOf } from "../../src/index.ts";
 import { drawModifiersFor } from "../../src/skills/draw-passives.ts";
 import { card, ctx, lcg, NOW, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 import type { Board, GameState, PunishChain } from "../../src/types.ts";
 
 const R7 = card("R", "7");
@@ -33,7 +34,7 @@ const chainOf = (n: number, draw = 2): PunishChain => ({
  * 座位 1 面前挂着惩罚窗口，等他吃。`skills` 决定谁亮着什么。
  * 座位 0 是链首（打出惩罚的人），所以吃完之后回合应该交给座位 **2**。
  */
-function opened(over: Partial<Board> = {}, skills: (string | null)[] = [null, "spade-j", null]): GameState {
+function opened(over: BoardPatch = {}, skills: (string | null)[] = [null, "spade-j", null]): GameState {
   const s = table([[card("R", "3")], HAND1(), [card("Y", "2"), card("B", "4")]], {
     playedPile: [R7],
     drawPile: filler(40),
@@ -46,13 +47,16 @@ function opened(over: Partial<Board> = {}, skills: (string | null)[] = [null, "s
   return {
     ...s,
     phase: "play",
-    pendingWindow: {
-      type: "punishStack",
+    resolutionStack: [{
+      kind: "window",
+      windowType: "punishStack",
       actors: [1],
       deadline: "2026-07-28T12:00:30.000Z",
       defaultChoice: "accept",
       resume: "play",
-    },
+      publicContext: { total: s.board!.punish!.total },
+      privateContext: {},
+    }],
   };
 }
 
@@ -77,9 +81,9 @@ describe("忍戒♠J：吃完惩罚多摸等量，再开弃牌窗口", () => {
     const r = eat(opened());
     expect(r.rejected).toBeUndefined();
     expect(r.state.board!.hands[1]).toHaveLength(3 + 4 + 4);
-    expect(r.state.pendingWindow?.type).toBe("drawDiscard");
-    expect(r.state.pendingWindow?.actors).toEqual([1]);
-    expect(r.state.board!.drawDiscard).toMatchObject({ seat: 1, picks: 4 });
+    expect(topWindow(r.state)?.windowType).toBe("drawDiscard");
+    expect(topWindow(r.state)?.actors).toEqual([1]);
+    expect(topWindowOf(r.state, "drawDiscard")?.publicContext).toEqual({ seat: 1, picks: 4 });
     // 惩罚的 4 张与多摸的 4 张是**两次**摸牌事件，各走各的层级（02 §7「每次摸牌独立走一遍」）
     expect(drewCounts(r)).toEqual([4, 4]);
     // 链已经吃掉了，多摸的那几张不再是惩罚（P1）
@@ -108,13 +112,12 @@ describe("忍戒♠J：吃完惩罚多摸等量，再开弃牌窗口", () => {
     expect(done.state.board!.playedPile[0]).toEqual(R7);
     expect(done.state.board!.currentSeat).toBe(2);
     expect(done.state.phase).toBe("turnStart");
-    expect(done.state.pendingWindow).toBeUndefined();
-    expect(done.state.board!.drawDiscard).toBeUndefined();
+    expect(topWindow(done.state)).toBeUndefined();
   });
 
   it("超时 → 弃掉**刚多摸的**那几张，原手牌与惩罚摸的都留着，回合照样交出去", () => {
     const r = eat(opened());
-    const extra = r.state.board!.drawDiscard!.drawnIds;
+    const extra = topWindowOf(r.state, "drawDiscard")!.privateContext.drawnIds;
     const done = timeout(r.state);
 
     expect(done.state.board!.hands[1]).toHaveLength(3 + 4);
@@ -132,13 +135,13 @@ describe("忍戒：多摸 min(N, 6)——N 是层级算完的那个数", () => {
   ])("链上 $segs 段（摸 $n 张）→ 多摸 $extra 张", ({ segs, n, extra }) => {
     const r = eat(opened({ punish: chainOf(segs) }));
     expect(drewCounts(r)).toEqual([n, extra]);
-    expect(r.state.board!.drawDiscard!.picks).toBe(extra);
+    expect(topWindowOf(r.state, "drawDiscard")!.publicContext.picks).toBe(extra);
   });
 
   it("惩罚摸 0 张（强袭掷 0）→ 没有 N 可以翻倍，不开窗口、直接交回合", () => {
     const r = eat(opened({ punish: chainOf(1, 0) }));
     expect(drewCounts(r)).toEqual([0]);
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.state.board!.hands[1]).toHaveLength(3);
     expect(r.state.board!.currentSeat).toBe(2);
   });
@@ -146,10 +149,9 @@ describe("忍戒：多摸 min(N, 6)——N 是层级算完的那个数", () => {
 
 describe("忍戒：牌堆见底（03 §2「摸到手里的不能少于弃的」）", () => {
   it("多摸只摸到 1 张 → 只弃 1 张（picks 跟着下调）", () => {
-    // 牌堆 5 张：惩罚吃掉 4 张，多摸只剩 1 张；出牌堆只有牌顶、弃牌堆空 → 洗不回任何东西
     const r = eat(opened({ drawPile: filler(5) }));
     expect(drewCounts(r)).toEqual([4, 1]);
-    expect(r.state.board!.drawDiscard!.picks).toBe(1);
+    expect(topWindowOf(r.state, "drawDiscard")!.publicContext.picks).toBe(1);
     const hand = r.state.board!.hands[1];
     expect(discard(r.state, hand.slice(0, 2).map((c) => c.id)).rejected?.reason).toBe("bad_shape");
     expect(discard(r.state, [hand[0].id]).state.board!.hands[1]).toHaveLength(3 + 4 - 1 + 1);
@@ -158,7 +160,7 @@ describe("忍戒：牌堆见底（03 §2「摸到手里的不能少于弃的」�
   it("一张都多摸不到 → 不开窗口、不弃牌，直接交回合", () => {
     const r = eat(opened({ drawPile: filler(4) }));
     expect(drewCounts(r)).toEqual([4, 0]);
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.state.board!.discardPile).toEqual([]);
     expect(r.state.board!.currentSeat).toBe(2);
   });
@@ -168,14 +170,14 @@ describe("忍戒：什么时候**不**触发", () => {
   it("未亮出 → 不生效（V3）：吃完 4 张直接交回合", () => {
     const r = eat(opened({ revealed: [false, false, false] }));
     expect(drewCounts(r)).toEqual([4]);
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.state.board!.currentSeat).toBe(2);
   });
 
   it("被封印 → 不生效（P9 封印含被动）", () => {
     const r = eat(opened({ statuses: [[], ["封印"], []] }));
     expect(drewCounts(r)).toEqual([4]);
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
   });
 
   it("只吃惩罚摸牌（applies_to: [punish]）：U1 无牌可出的那 1 张不触发", () => {
@@ -188,14 +190,14 @@ describe("忍戒：什么时候**不**触发", () => {
     });
     const r = applyAction(s, { type: "drawCard", seat: 1 }, ctx());
     expect(drewCounts(r)).toEqual([1]);
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
   });
 
   it("是**别人**在受罚 → 不触发（targeting: self，忍戒只管自己那次摸牌）", () => {
     // 忍戒在座位 2 上，吃惩罚的是座位 1
     const r = eat(opened({}, [null, null, "spade-j"]));
     expect(drewCounts(r)).toEqual([4]);
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
   });
 
   it("与伤逝♥10 各在各的座位上：S2b 技能全场唯一，两支互不串门", () => {
@@ -212,14 +214,13 @@ describe("忍戒：多摸那几张不是惩罚（01-P1），所以不会自我�
     const b = r.state.board!;
     // 同一个牌桌、同一个座位，只换摸牌事件的类型：惩罚给 L6，技能摸牌一条都不给
     expect(drawModifiersFor(b, { kind: "punish", base: 4, seat: 1 })).toEqual([
-      { layer: "L6", source: "忍戒", procedure: "draw_then_discard", values: { L6: 6 } },
+      { layer: "L6", source: "忍戒", procedure: "draw_then_discard", values: { L6: 6 }, seat: 1 },
     ]);
     expect(drawModifiersFor(b, { kind: "skill", base: 4, seat: 1 })).toEqual([]);
 
     const done = discard(r.state, b.hands[1].slice(0, 4).map((c) => c.id));
     expect(done.rejected).toBeUndefined();
-    expect(done.state.pendingWindow).toBeUndefined();
-    expect(done.state.board!.drawDiscard).toBeUndefined();
+    expect(topWindow(done.state)).toBeUndefined();
   });
 });
 

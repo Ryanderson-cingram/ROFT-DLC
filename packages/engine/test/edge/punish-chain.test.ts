@@ -7,7 +7,7 @@
  * 被推迟的那半边——所以这里一条 2 人局的叠链断言都不写。
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions } from "../../src/index.ts";
+import { applyAction, legalActions, popWindow, topWindow } from "../../src/index.ts";
 import { canStack, PUNISH_DRAW } from "../../src/actions/punish.ts";
 import { windowIdOf } from "../../src/legal.ts";
 import { nextSeat } from "../../src/legal.ts";
@@ -17,13 +17,16 @@ import type { Card, Face, GameState, PunishChain } from "../../src/types.ts";
 
 const R7 = card("R", "7");
 const filler = (n: number) => Array.from({ length: n }, () => card("G", "9"));
-const WINDOW = {
-  type: "punishStack",
-  actors: [0],
+const makePunishWindow = (actors: number[], total: number) => ({
+  kind: "window" as const,
+  windowType: "punishStack" as const,
+  actors,
   deadline: "2026-07-28T12:00:30.000Z",
   defaultChoice: "accept",
-  resume: "play",
-} as const;
+  resume: "play" as const,
+  publicContext: { total },
+  privateContext: {},
+});
 
 /** 逐段各按面值贡献的链（P6：贡献在打出进链时结算）。 */
 const chain = (...faces: PunishFace[]): PunishChain => ({
@@ -78,9 +81,8 @@ describe("P5：链顶 +4 时接 +2 必须被拒（三条入口一致）", () => 
     expect(applyAction(s, { type: "playCards", seat: 1, cardIds: [y2.id] }, ctx()).rejected?.reason)
       .toBe("pending_window");
     const handed: GameState = {
-      ...s,
+      ...popWindow(s),
       phase: "play",
-      pendingWindow: undefined,
       board: { ...s.board!, currentSeat: 1 },
     };
     expect(applyAction(handed, { type: "playCards", seat: 1, cardIds: [y2.id] }, ctx()).rejected?.reason)
@@ -133,7 +135,7 @@ describe("P11：恩惠♥1 按整条链的总数减 2（至少 1），不是每�
       currentSeat: 1,
       skills: ["heart-1", null, null],
       revealed: [true, false, false],
-    }, { phase: "afterPlay", pendingWindow: { ...WINDOW, actors: [0] } });
+    }, { phase: "afterPlay", resolutionStack: [makePunishWindow([0], c.total)] });
     return applyAction(s, { type: "respond", seat: 0, windowId: windowIdOf(s)!, choice: "accept" }, ctx());
   };
 
@@ -157,7 +159,7 @@ describe("P11：恩惠♥1 按整条链的总数减 2（至少 1），不是每�
       drawPile: filler(40),
       punish: c,
       currentSeat: 1,
-    }, { phase: "afterPlay", pendingWindow: { ...WINDOW, actors: [0] } });
+    }, { phase: "afterPlay", resolutionStack: [makePunishWindow([0], c.total)] });
     const r = applyAction(s, { type: "respond", seat: 0, windowId: windowIdOf(s)!, choice: "accept" }, ctx());
     expect(r.state.board!.hands[0]).toHaveLength(6);
   });
@@ -201,7 +203,7 @@ describe("人数轴：4 人局跑完一条三段链（P6 + P10 + P11）", () => 
       ],
       total: 6,
     });
-    expect(s.pendingWindow!.actors).toEqual([3]);
+    expect(topWindow(s)!.actors).toEqual([3]);
   });
 
   it("座位 3 吃下：恩惠按总数 6 减 2 → 摸 4（逐段各减会是 3）", () => {
@@ -216,7 +218,7 @@ describe("人数轴：4 人局跑完一条三段链（P6 + P10 + P11）", () => 
     const r = applyAction(s, { type: "respond", seat: 3, windowId: windowIdOf(s)!, choice: "accept" }, ctx());
     const b = r.state.board!;
     expect(b.punish).toBeUndefined();
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(b.currentSeat).toBe(0);
     expect(applyAction(r.state, { type: "playCards", seat: 3, cardIds: [b.hands[3][0].id] }, ctx()).rejected?.reason)
       .toBe("not_your_turn");
@@ -232,7 +234,7 @@ describe("人数轴：4 人局跑完一条三段链（P6 + P10 + P11）", () => 
     );
     const looped = relay(all, [0, 1, 2, 3]);
     expect(looped.board!.punish!.total).toBe(8);
-    expect(looped.pendingWindow!.actors).toEqual([0]);
+    expect(topWindow(looped)!.actors).toEqual([0]);
     const r = applyAction(looped, { type: "respond", seat: 0, windowId: windowIdOf(looped)!, choice: "accept" }, ctx());
     expect(r.rejected).toBeUndefined();
     expect(r.state.board!.hands[0]).toHaveLength(1 + 8);
@@ -280,7 +282,7 @@ describe("人数轴：座位环形与停/转（3 / 4 人局）", () => {
       playedPile: [R7],
       direction: -1,
     });
-    expect(applyAction(s, { type: "playCards", seat: 0, cardIds: [p2.id] }, ctx()).state.pendingWindow!.actors)
+    expect(topWindow(applyAction(s, { type: "playCards", seat: 0, cardIds: [p2.id] }, ctx()).state)!.actors)
       .toEqual([3]);
   });
 });

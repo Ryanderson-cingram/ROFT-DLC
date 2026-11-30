@@ -1,0 +1,45 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { loadedSkills } from "@roft/engine";
+import {
+  ARENA_ORBIT_SVG_URI,
+  ENV_HORIZON_SVG_URI,
+  LAYOUT,
+  SKILL_VISUALS,
+  skillVisualOf,
+} from "../src/index.ts";
+
+describe("@roft/design-tokens", () => {
+  it("为引擎池中全部可玩技能提供视觉映射", () => {
+    expect(loadedSkills.pool.length).toBeGreaterThanOrEqual(20);
+    for (const def of loadedSkills.pool) {
+      expect(SKILL_VISUALS[def.id], `缺少技能视觉配置: ${def.id}`).toBeDefined();
+      const vis = skillVisualOf(def.id);
+      expect(vis.emblem.length).toBeGreaterThan(0);
+      expect(vis.bgFrom.startsWith("#")).toBe(true);
+      expect(vis.bgTo.startsWith("#")).toBe(true);
+    }
+  });
+
+  it("静态环境与方向光环 SVG Data URI 合法且可用于双端 Image/CSS", () => {
+    expect(ENV_HORIZON_SVG_URI.startsWith("data:image/svg+xml,")).toBe(true);
+    expect(ARENA_ORBIT_SVG_URI.startsWith("data:image/svg+xml,")).toBe(true);
+    expect(LAYOUT.handFoldOverlapRatio).toBeCloseTo(0.64, 2);
+    expect(LAYOUT.handTopLiftPaddingPx).toBeGreaterThanOrEqual(36);
+  });
+
+  it("CSS 令牌与样式严格遵守 WXSS 跨端安全子集（无 backdrop-filter / :has / svh / inset / margin-inline）", () => {
+    const tokensCss = readFileSync(resolve(import.meta.dirname, "../src/tokens.css"), "utf8");
+    const cartoonCss = readFileSync(resolve(import.meta.dirname, "../src/cartoon.css"), "utf8");
+    const stripComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+    const combined = stripComments(`${tokensCss}\n${cartoonCss}`);
+
+    expect(tokensCss).toContain("page");
+    expect(combined).not.toMatch(/backdrop-filter\s*:/);
+    expect(combined).not.toMatch(/:has\(/);
+    expect(combined).not.toMatch(/\dsvh\b/);
+    expect(combined).not.toMatch(/\binset\s*:/);
+    expect(combined).not.toMatch(/\bmargin-inline\s*:/);
+  });
+});

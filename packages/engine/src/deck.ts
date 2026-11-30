@@ -1,36 +1,39 @@
+import { DEFAULT_ENGINE_CONFIG } from "./config.ts";
+import type { ColoredFace, EngineConfig } from "./config.ts";
 import type { Card, Color, Face, RulePack } from "./types.ts";
 
-/** 四色。`deck.ts` 只依赖 types.ts，是棵叶子，所以放这里不会跟任何模块成环。 */
+/** 四色。`deck.ts` 只依赖 config.ts / types.ts，是叶子模块，不会跟任何业务模块成环。 */
 export const COLORS: Color[] = ["R", "G", "B", "Y"];
-const DIGITS: Face[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
-
-/** 每色牌面构成，见 `docs/knowledge-base/05-gods-omens-deck.md` §3。 */
-const PER_COLOR: [Face, number][] = [
-  ["0", 2],
-  ...DIGITS.map((f) => [f, 3] as [Face, number]),
-  ["+2", 3],
-  ["skip", 4],
-  ["rev", 2],
+const COLORED_FACES: readonly ColoredFace[] = [
+  "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "+2", "skip", "rev",
 ];
 
+/** 无色牌：变色 / +4（诸神包的毒、洗牌同样无色）。 */
+export const isWild = (c: Card) => c.color === null;
+
+/** U5：功能牌不能作为最后一张牌结束游戏，只有数字牌能打完获胜。 */
+const NUMBER_FACES = new Set<Face>(["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]);
+// 正着列举数字面而不是反着排除功能面：宣言的牌面是客户端送上来的，反着排除会放行非法牌面。
+export const isNumberCard = (c: { face: Face }) => NUMBER_FACES.has(c.face);
+
 /**
- * 05 §3 的 172 张满编牌组。
+ * 05 §3 的 172 张满编牌组（张数配比统一读自 `EngineConfig.deck`）。
  *
- * ⚠️ 假设（待用户确认）：规则库只给了满编 172 张的构成表，没定义分包边界。
- * 本轮把「基础包」定义为 172 张减去毒 5 张、洗牌 3 张 = 164 张——这两种牌的效果
- * 牵扯毒池 / 同命 / 古神，属于诸神包。
+ * 「基础包」为 172 张减去毒 5 张、洗牌 3 张 = 164 张；「诸神包」包含全部 172 张。
  */
-export function buildDeck(pack: RulePack): Card[] {
+export function buildDeck(pack: RulePack, cfg: EngineConfig = DEFAULT_ENGINE_CONFIG): Card[] {
   const deck: Card[] = [];
   const push = (color: Color | null, face: Face, n: number) => {
     for (let i = 0; i < n; i++) deck.push({ id: `${color ?? "W"}${face}#${i}`, color, face });
   };
-  for (const color of COLORS) for (const [face, n] of PER_COLOR) push(color, face, n);
-  push(null, "wild", 4);
-  push(null, "+4", 8);
+  for (const color of COLORS) {
+    for (const face of COLORED_FACES) push(color, face, cfg.deck.perColor[face]);
+  }
+  push(null, "wild", cfg.deck.wilds.wild);
+  push(null, "+4", cfg.deck.wilds["+4"]);
   if (pack === "gods") {
-    push(null, "shuffle", 3);
-    push(null, "poison", 5);
+    push(null, "shuffle", cfg.deck.wilds.shuffle);
+    push(null, "poison", cfg.deck.wilds.poison);
   }
   return deck;
 }

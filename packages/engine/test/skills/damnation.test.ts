@@ -8,8 +8,11 @@
  * 3. 可以掷出 0 → 一张都不摸
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, projectView } from "../../src/index.ts";
+import { applyAction, projectView, topWindow } from "../../src/index.ts";
+import { damnationDice } from "../../src/skills/damnation.ts";
+import { SKILL_DATA } from "../../src/skills/data.ts";
 import { card, ctx, ctxAfter, roll, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 import type { Board, GameState } from "../../src/types.ts";
 
 const R7 = card("R", "7");
@@ -28,7 +31,7 @@ const CHAIN = {
   total: 6,
 };
 
-const seated = (skills: (string | null)[], over: Partial<Board> = {}): GameState =>
+const seated = (skills: (string | null)[], over: BoardPatch = {}): GameState =>
   table([[card("R", "3")], [card("Y", "1")], [card("Y", "2")]], {
     playedPile: [R7],
     drawPile: filler(30),
@@ -54,13 +57,16 @@ const rolledOf = (r: { events: { type: string; public: Record<string, unknown> }
 const openWindow = (s: GameState): GameState => ({
   ...s,
   phase: "play",
-  pendingWindow: {
-    type: "punishStack",
+  resolutionStack: [{
+    kind: "window",
+    windowType: "punishStack",
     actors: [1],
     deadline: "2026-07-28T12:00:30.000Z",
     defaultChoice: "accept",
     resume: "play",
-  },
+    publicContext: { total: s.board!.punish!.total },
+    privateContext: {},
+  }],
 });
 
 describe("伤逝♥10：按链上牌面掷骰，不看贡献总和", () => {
@@ -149,6 +155,18 @@ describe("伤逝：骰数 = 每张 +2 一颗 + 每张 +4 两颗（2026-08-08）"
     const s = openWindow(seated([null, "heart-10", null], { punish: boosted }));
     expect(eat(s, 2).state.board!.hands[1]).toHaveLength(1 + 2);
   });
+
+  it("骰数从定义的 values.dice / values.dice_plus4 读取，支持 SkillData 注入（零硬编码）", () => {
+    const baseDef = SKILL_DATA.byId.get("heart-10")!;
+    const customDef = {
+      ...baseDef,
+      effects: baseDef.effects!.map((e) => ({ ...e, values: { dice: 3, dice_plus4: 5 } })),
+    };
+    const customData = { byId: new Map([[customDef.id, customDef]]) };
+    const b = seated([null, "heart-10", null]).board!;
+    // CHAIN 有 1 张 +2 和 1 张 +4 → 3 + 5 = 8
+    expect(damnationDice(b, 1, CHAIN, customData)).toBe(8);
+  });
 });
 
 describe("伤逝：只改惩罚摸牌，不碰别的摸牌事件（applies_to: [punish]）", () => {
@@ -204,8 +222,7 @@ describe("伤逝的骰子当众掷：发 diceRolled，牌桌与记录看得见�
 
   it("06-Q74 暂按 B：同桌亮着强袭也**不开**接管窗口，当场按点数摸完", () => {
     const r = eat(openWindow(seated([null, "heart-10", "diamond-1"])), 2, 1, 1);
-    expect(r.state.pendingWindow).toBeUndefined();
-    expect(r.state.pendingDice).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(rolledOf(r)?.values).toEqual([2, 1, 1]);
     expect(r.state.board!.hands[1]).toHaveLength(1 + 4);
   });
@@ -214,7 +231,7 @@ describe("伤逝的骰子当众掷：发 diceRolled，牌桌与记录看得见�
     const r = eat(openWindow(seated(["diamond-2", "heart-10", "diamond-1"])), 2);
     expect(types(r)).toEqual(["punishAccepted", "sealed", "cardsDrawn"]);
     expect(r.state.board!.hands[1]).toHaveLength(1 + 6);
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
   });
 
   it("牌堆见底：先掷骰再洗牌（rng 消耗顺序），事件是 掷骰 → 洗回 → 摸牌", () => {
@@ -229,30 +246,29 @@ describe("伤逝的骰子当众掷：发 diceRolled，牌桌与记录看得见�
   });
 });
 
-describe("吃下之前就告诉受罚者：要掷几颗骰（快照的 eatDice，与结算同一个函数）", () => {
+describe("吃下之前就告诉受罚者：要掷几颗骰（activeWindow.context.eatDice，与结算同一个函数）", () => {
   it("受罚者自己看得见 3 颗（+2 一颗、+4 两颗），吃下时真掷的也是 3 颗；别人的快照里没有", () => {
     const s = openWindow(seated([null, "heart-10", null]));
-    expect(projectView(s, 1).eatDice).toBe(3);
-    expect(projectView(s, 0).eatDice).toBeUndefined();
-    expect(projectView(s, 2).eatDice).toBeUndefined();
+    expect(projectView(s, 1).activeWindow?.context.eatDice).toBe(3);
+    expect(projectView(s, 0).activeWindow?.context.eatDice).toBeUndefined();
+    expect(projectView(s, 2).activeWindow?.context.eatDice).toBeUndefined();
     expect(rolledOf(eat(s, 1))?.values).toHaveLength(3);
   });
 
   it("没有伤逝 / 没亮出 / P14 链首血棘先封掉 → 没有 eatDice（照张数吃）", () => {
-    expect(projectView(openWindow(seated([null, null, null])), 1).eatDice).toBeUndefined();
+    expect(projectView(openWindow(seated([null, null, null])), 1).activeWindow?.context.eatDice).toBeUndefined();
     const hidden = openWindow(seated([null, "heart-10", null], { revealed: [false, false, false] }));
-    expect(projectView(hidden, 1).eatDice).toBeUndefined();
-    expect(projectView(openWindow(seated(["diamond-2", "heart-10", null])), 1).eatDice).toBeUndefined();
+    expect(projectView(hidden, 1).activeWindow?.context.eatDice).toBeUndefined();
+    expect(projectView(openWindow(seated(["diamond-2", "heart-10", null])), 1).activeWindow?.context.eatDice).toBeUndefined();
   });
 
   it("伤逝持有者不是这条链的受罚者 → 他的快照里也没有 eatDice（只投响应者本人）", () => {
-    // 座位 2 亮着伤逝，但窗口开给座位 1：eatDice 若只看持有者，座位 2 会看到一个不属于他的预览
     const s = openWindow(seated([null, null, "heart-10"]));
-    expect(projectView(s, 2).eatDice).toBeUndefined();
-    expect(projectView(s, 1).eatDice).toBeUndefined();
+    expect(projectView(s, 2).activeWindow?.context.eatDice).toBeUndefined();
+    expect(projectView(s, 1).activeWindow?.context.eatDice).toBeUndefined();
   });
 
   it("没有惩罚窗口挂着就不给（选了叠之后不能再吃）", () => {
-    expect(projectView(seated([null, "heart-10", null]), 1).eatDice).toBeUndefined();
+    expect(projectView(seated([null, "heart-10", null]), 1).activeWindow).toBeUndefined();
   });
 });

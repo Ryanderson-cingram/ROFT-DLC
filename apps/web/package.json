@@ -10,7 +10,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@roft/client-core": "workspace:^",
+    "@roft/design-tokens": "workspace:^",
     "@roft/engine": "workspace:^",
+    "@roft/protocol": "workspace:^",
     "@roft/stats": "workspace:^",
     "@supabase/ssr": "0.8.0",
     "@supabase/supabase-js": "2.86.0",

@@ -8,11 +8,54 @@ importers:
 
   .: {}
 
+  apps/server:
+    dependencies:
+      '@roft/bot':
+        specifier: workspace:*
+        version: link:../../packages/bot
+      '@roft/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
+      '@roft/protocol':
+        specifier: workspace:*
+        version: link:../../packages/protocol
+      '@roft/stats':
+        specifier: workspace:*
+        version: link:../../packages/stats
+      '@supabase/supabase-js':
+        specifier: 2.86.0
+        version: 2.86.0
+      ws:
+        specifier: ^8.21.1
+        version: 8.21.1
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@20.19.43)(jsdom@30.0.1)
+
   apps/web:
     dependencies:
+      '@roft/client-core':
+        specifier: workspace:^
+        version: link:../../packages/client-core
+      '@roft/design-tokens':
+        specifier: workspace:^
+        version: link:../../packages/design-tokens
       '@roft/engine':
         specifier: workspace:^
         version: link:../../packages/engine
+      '@roft/protocol':
+        specifier: workspace:^
+        version: link:../../packages/protocol
       '@roft/stats':
         specifier: workspace:^
         version: link:../../packages/stats
@@ -70,7 +113,52 @@ importers:
         specifier: ^2.1.8
         version: 2.1.9(@types/node@20.19.43)(jsdom@30.0.1)
 
+  packages/client-core:
+    dependencies:
+      '@roft/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@roft/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@20.19.43)(jsdom@30.0.1)
+
+  packages/design-tokens:
+    dependencies:
+      '@roft/engine':
+        specifier: workspace:*
+        version: link:../engine
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@20.19.43)(jsdom@30.0.1)
+
   packages/engine:
+    devDependencies:
+      typescript:
+        specifier: ^5.7.2
+        version: 5.9.3
+      vitest:
+        specifier: ^2.1.8
+        version: 2.1.9(@types/node@20.19.43)(jsdom@30.0.1)
+
+  packages/protocol:
+    dependencies:
+      '@roft/engine':
+        specifier: workspace:*
+        version: link:../engine
     devDependencies:
       typescript:
         specifier: ^5.7.2

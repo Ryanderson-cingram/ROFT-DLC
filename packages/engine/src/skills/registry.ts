@@ -7,17 +7,12 @@
 // （断言首批 10 个 MVP 技能必须在池里，见 primitives 计划 Task 8）。
 //
 // 规则来源：docs/knowledge-base/02-methodology.md §1/§2；计划 §1「硬约束」。
+import { skillDefs } from "./data.ts";
 import { HANDLERS } from "./handlers.ts";
 import { primitives } from "./primitives/index.ts";
-import rawDefs from "./skill-defs.json" with { type: "json" };
-import type { SkillDef, SkillDefsDoc } from "./types.ts";
+import type { SkillDef } from "./types.ts";
 
-/**
- * 技能定义的唯一产物（由 scripts/gen-skill-defs.ts 从 04-skills-catalog.md 生成）。
- * cast 是必需的一句：JSON 模块的字面量类型会被宽化成 `string`，接不上 `SkillEffectKind`
- * 一类的联合。逐字节的正确性由 CI 的重跑无漂移 + skill-defs.test.ts 守着，不靠这里的类型。
- */
-export const skillDefs = rawDefs as SkillDefsDoc;
+export { skillDefs } from "./data.ts";
 
 export type LoadableSkillDef = SkillDef & {
   /** 计划 §1：机制还没建的技能显式标出来，不进抽 3 选 1 的池 */
@@ -66,12 +61,13 @@ export function loadSkills(
       .map((r) => `${r.path}: "${r.name}"`);
 
     // 注册表里有 "active" 只说明引擎认识这个 kind，不代表这个技能真有行为。
-    // 主动效果得有 handler 才算能执行，否则玩家抽到它、亮出、发动，只会拿到 not_implemented。
+    // 主动效果得有 handler（按显式 behavior 或兼容按技能 id）才算能执行，否则玩家抽到它、亮出、发动，只会拿到 not_implemented。
     // 被动不需要：它们由摸牌采集器一类的机制按定义生效，没有 per-skill 代码。
-    if (!handlers[d.id])
-      d.effects?.forEach((e, i) => {
-        if (e.kind === "active") missing.push(`effects[${i}]: 没有 handler`);
-      });
+    d.effects?.forEach((e, i) => {
+      if (e.kind === "active" && !handlers[d.id] && !(e.behavior && handlers[e.behavior])) {
+        missing.push(`effects[${i}]: 没有 handler`);
+      }
+    });
 
     if (missing.length > 0) unsupported.push({ id: d.id, missing });
     else pool.push(d);

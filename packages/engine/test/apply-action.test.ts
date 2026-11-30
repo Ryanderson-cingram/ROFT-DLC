@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions } from "../src/index.ts";
+import { applyAction, legalActions, topWindow, topWindowOf } from "../src/index.ts";
 import { ctx, lobby } from "./helpers.ts";
 
 describe("applyAction", () => {
@@ -31,7 +31,7 @@ describe("applyAction", () => {
 
     // 跑一段真实序列，把出牌 / 摸牌 / 结束回合 / 惩罚窗口都走到
     for (let i = 0; i < 12 && s.phase !== "finished"; i++) {
-      const seat = s.pendingWindow?.actors[0] ?? s.board!.currentSeat;
+      const seat = topWindow(s)?.actors[0] ?? s.board!.currentSeat;
       const next = legalActions(s, seat)[0];
       if (!next) break;
       // legalActions 不带 chosenColor / cardIds——定色与代价都是客户端提交前的模态，不是引擎的事
@@ -40,8 +40,9 @@ describe("applyAction", () => {
         if (c.color === null) next.chosenColor = "R";
       }
       // 摸 N 弃 N：legalActions 只给一条模板（组合会爆炸），弃哪几张同样是客户端填的
-      if (next.type === "respond" && next.choice === "discard" && s.board!.drawDiscard) {
-        next.cardIds = s.board!.hands[seat].slice(0, s.board!.drawDiscard.picks).map((c) => c.id);
+      const dd = topWindowOf(s, "drawDiscard");
+      if (next.type === "respond" && next.choice === "discard" && dd) {
+        next.cardIds = s.board!.hands[seat].slice(0, dd.publicContext.picks).map((c) => c.id);
       }
       if (next.type === "activateSkill") {
         next.cardIds = [s.board!.hands[seat][0].id];

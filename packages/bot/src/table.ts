@@ -1,7 +1,7 @@
 // 相对路径而不是 `@roft/engine`：边缘函数在 Deno 下跑，那边没有 import map。
 // 同 `packages/stats/src/tally.ts` 的理由，跟着走。
 import type { Action, ClientSnapshot, Color, Face, ShuffleChoice, SnapshotPlayer } from "../../engine/src/index.ts";
-import { CHOICE_LABEL, cardLabel, colorLabel, loadedSkills } from "../../engine/src/index.ts";
+import { cardLabel, choiceLabel, colorLabel, loadedSkills } from "../../engine/src/index.ts";
 
 /**
  * 快照 → 编号清单 + 牌桌文本。**纯函数，入参只有 `ClientSnapshot`。**
@@ -68,9 +68,9 @@ function declare(v: ClientSnapshot): { color: Color; face: Face } {
 function expandPlay(v: ClientSnapshot, a: Play): BotOption[] {
   const card = handCard(v, a.cardIds[0]);
   if (!card) return [];
-  const tag = a.useSkill
+  const tag = a.modifiers?.includes("card_value_boost")
     ? "（当作大 1 点用，占掉本回合的主动）"
-    : a.useAssault
+    : a.modifiers?.includes("assault_dice")
       ? "（强袭：改用掷骰定倍率，可能是 0 倍）"
       : "";
   const colors: (Color | null)[] = card.color === null ? colorsFor(v) : [null];
@@ -85,7 +85,7 @@ function expandPlay(v: ClientSnapshot, a: Play): BotOption[] {
       action: {
         ...a,
         ...(color ? { chosenColor: color } : {}),
-        ...(choice ? { shuffleChoice: choice } : {}),
+        ...(choice ? { mode: choice } : {}),
       },
     })),
   );
@@ -100,11 +100,15 @@ function expandPlay(v: ClientSnapshot, a: Play): BotOption[] {
 function expandActivate(v: ClientSnapshot, a: Activate): BotOption[] {
   const def = loadedSkills.byId.get(v.players[v.youSeat].skillId ?? "");
   const effect = def?.effects?.find((e) => e.key === a.effectKey || e.option_of === a.effectKey);
+  if (effect?.behavior === "steal_swap" && a.target !== undefined) {
+    return [{ label: `花 1 盗，与座位 ${a.target + 1} 盲换一张牌`, action: a }];
+  }
   const discard = effect?.values?.discard ?? 0;
   const cost = discard > 0 ? worstIds(v, discard) : undefined;
   return [{
     label:
       `发动技能 ${def?.name ?? "?"} 的第 ${a.effectKey} 条` +
+      (a.target !== undefined ? `（目标：座位 ${a.target + 1}）` : "") +
       (cost ? `（代价：弃 ${cost.map((id) => cardLabel(handCard(v, id)!)).join("、")}）` : ""),
     action: { ...a, ...(cost ? { cardIds: cost } : {}), declared: declare(v) },
   }];
@@ -123,12 +127,14 @@ function expandRespond(v: ClientSnapshot, a: Respond): BotOption[] {
       label: `${respondLabel(v, a)}，定色为${colorLabel(color)}`,
       action: { ...a, chosenColor: color },
     }));
-  if (a.choice === "discard" && v.drawDiscard) {
-    const ids = worstIds(v, v.drawDiscard.picks);
+  if (a.choice === "discard" && v.activeWindow?.type === "drawDiscard") {
+    const picks = Number(v.activeWindow.context.picks ?? 0);
+    const ids = worstIds(v, picks);
     return [{ label: `弃掉 ${ids.map((id) => cardLabel(handCard(v, id)!)).join("、")}`, action: { ...a, cardIds: ids } }];
   }
-  if (a.choice === "give" && v.handOver) {
-    const ids = worstIds(v, v.handOver.max);
+  if (a.choice === "give" && v.activeWindow?.type === "handOver") {
+    const max = Number(v.activeWindow.context.max ?? 0);
+    const ids = worstIds(v, max);
     return [{
       label: `交 ${ids.length} 张给链首（${ids.map((id) => cardLabel(handCard(v, id)!)).join("、")}）`,
       action: { ...a, cardIds: ids },
@@ -148,7 +154,7 @@ function respondLabel(v: ClientSnapshot, a: Respond): string {
   const picked = handCard(v, a.choice);
   if (picked) return `交出 ${cardLabel(picked)}`;
   const carried = (a.cardIds ?? []).map((id) => handCard(v, id)).filter(Boolean).map((c) => cardLabel(c!));
-  return (CHOICE_LABEL[a.choice] ?? a.choice) + (carried.length ? `（${carried.join("、")}）` : "");
+  return choiceLabel(a.choice) + (carried.length ? `（${carried.join("、")}）` : "");
 }
 
 /**
@@ -166,8 +172,6 @@ export function buildOptions(v: ClientSnapshot): BotOption[] {
         return expandRespond(v, a);
       case "revealSkill":
         return [{ label: "亮出自己的技能（此后被动生效、主动可发动，但全场都知道了）", action: a }];
-      case "stealSwap":
-        return [{ label: `花 1 盗，与座位 ${a.target + 1} 盲换一张牌`, action: a }];
       case "drawCard":
         return [{ label: "摸一张牌", action: a }];
       case "endTurn":
@@ -238,7 +242,7 @@ export function renderTable(
     lines.push(
       `  ${p.seat + 1} ${nameOf(p.seat)}${p.seat === v.youSeat ? "（你）" : ""}　${p.handCount} 张` +
         (p.saidUno ? "　★已喊 UNO" : "") +
-        (p.statuses.length ? `　状态：${p.statuses.join("、")}` : "") +
+        (p.statuses.length ? `　状态：${p.statuses.map((st) => st.id).join("、")}` : "") +
         marksText(p, v.marksCap) +
         skillText(v, p),
     );

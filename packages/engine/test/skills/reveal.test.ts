@@ -14,13 +14,14 @@ import { applyAction, legalActions } from "../../src/index.ts";
 import { revealAllowedOutOfTurn, revealConditionsMet } from "../../src/skills/reveal.ts";
 import { SKILL_DATA } from "../../src/skills/draw-passives.ts";
 import { card, ctx, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 import type { SkillDef } from "../../src/skills/types.ts";
 import type { Board, Card, GameState } from "../../src/types.ts";
 
 const hand = (n: number) => Array.from({ length: n }, () => card("B", "5"));
 
 /** 轮到座位 1；座位 0 持有 `skill` 但没亮出，手上 `n` 张。 */
-const table0 = (skill: string | null, n: number, over: Partial<Board> = {}): GameState =>
+const table0 = (skill: string | null, n: number, over: BoardPatch = {}): GameState =>
   table([hand(n), [card("Y", "1")], [card("Y", "2")]], {
     skills: [skill, "spade-1", null],
     revealed: [false, false, false],
@@ -86,9 +87,16 @@ describe("神授♥5「己方回合且手牌 ≥10 才可主动亮出」（2026-
   it("V2b：反应窗口挂着时一律禁亮（哪怕己方回合 + 10 张）", () => {
     const s: GameState = {
       ...table0("heart-5", 10, { currentSeat: 0 }),
-      pendingWindow: {
-        type: "punishStack", actors: [2], deadline: "2026-07-28T12:00:30.000Z", defaultChoice: "accept", resume: "play",
-      },
+      resolutionStack: [{
+        kind: "window",
+        windowType: "punishStack",
+        actors: [2],
+        deadline: "2026-07-28T12:00:30.000Z",
+        defaultChoice: "accept",
+        resume: "play",
+        publicContext: { total: 2 },
+        privateContext: {},
+      }],
     };
     expect(reveal(s).rejected?.reason).toBe("pending_window");
     expect(canReveal(s)).toBe(false);

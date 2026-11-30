@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#181238">
+  <title>等候室 · 诸神降临 v4</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="preview.js" defer></script>
+</head>
+<body class="room-page">
+  <div class="env-backdrop" aria-hidden="true">
+    <div class="env-sky-glow"></div>
+    <div class="env-stars"></div>
+    <svg class="env-horizon" viewBox="0 0 1440 540" preserveAspectRatio="none">
+      <path d="M0 320 Q180 210 380 280 T780 250 T1160 275 T1440 220 L1440 540 L0 540 Z" fill="#21144a" opacity="0.72" />
+      <g fill="#2b1b5d" opacity="0.65">
+        <rect x="130" y="190" width="26" height="120" rx="4" />
+        <rect x="180" y="210" width="22" height="100" rx="4" />
+        <path d="M122 194 L210 194 L196 174 L136 174 Z" />
+        <rect x="1230" y="175" width="28" height="135" rx="4" />
+        <rect x="1282" y="198" width="22" height="112" rx="4" />
+        <path d="M1222 178 L1312 178 L1296 156 L1238 156 Z" />
+      </g>
+      <path d="M0 375 Q260 300 540 355 T1080 340 T1440 315 L1440 540 L0 540 Z" fill="#180f38" opacity="0.9" />
+    </svg>
+    <div class="env-vignette"></div>
+  </div>
+  <div class="room-screen">
+    <header class="hud-bar">
+      <div class="hud-group">
+        <a class="icon-btn" href="index.html">‹ 离开</a>
+        <span class="room-pill"><i class="pack-dot"></i>诸神包</span>
+      </div>
+    </header>
+
+    <main class="room-main">
+      <div class="code-hero">
+        <div>
+          <small>房间码</small>
+          <strong id="copy-code-text">KX7Q2M</strong>
+        </div>
+        <button class="btn btn--indigo btn--sm" type="button" id="copy-code-btn">复制邀请</button>
+      </div>
+
+      <div class="seat-grid" id="lobby-seats">
+        <div class="lobby-seat is-ready">
+          <span class="seat-badge">房主</span>
+          <span class="avatar art" data-art="steadfast" aria-hidden="true"></span>
+          <strong>凛</strong>
+          <span class="seat-state">已准备</span>
+        </div>
+
+        <div class="lobby-seat is-ready">
+          <span class="avatar art" data-art="grace" aria-hidden="true"></span>
+          <strong>阿柴</strong>
+          <span class="seat-state">已准备</span>
+        </div>
+
+        <div class="lobby-seat is-ready" data-bot-seat>
+          <span class="seat-badge seat-badge--bot">AI</span>
+          <button class="seat-kick" type="button" data-kick-bot aria-label="请离 AI">×</button>
+          <span class="avatar art" data-art="bloodthorn" aria-hidden="true"></span>
+          <strong>墨影·AI</strong>
+          <span class="seat-state">已就绪</span>
+        </div>
+
+        <button class="lobby-seat is-empty" type="button" id="add-bot-btn">
+          <strong style="font-size:24px;color:var(--gold)">+</strong>
+          <span style="color:var(--ink-soft);font-size:12px">添加 AI 补位</span>
+        </button>
+      </div>
+    </main>
+
+    <footer class="room-foot">
+      <button class="btn btn--indigo" type="button" id="ready-toggle">已准备 ✓</button>
+      <a class="btn btn--gold" href="game.html">开始开桌 ›</a>
+    </footer>
+  </div>
+</body>
+</html>

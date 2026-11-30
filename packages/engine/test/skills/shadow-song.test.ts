@@ -1,16 +1,17 @@
 // 影歌♦3：①一次性攒魂（宣言一张色+数，其他人依次三选一）、②花 2 魂跳过回合。
 // 规则：01-S15、04 ♦3（2026-07-30 补齐的①流程）、06-Q10/Q39/Q46/Q54/Q56。
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions, projectView } from "../../src/index.ts";
+import { applyAction, legalActions, projectView, topWindow, topWindowOf } from "../../src/index.ts";
 import { markCount } from "../../src/skills/primitives/marks.ts";
 import type { Action, Board, Card, GameState } from "../../src/types.ts";
 import { card, ctx, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 
 const R7 = card("R", "7");
 const filler = (n: number) => Array.from({ length: n }, () => card("G", "9"));
 
 /** 3 人局：座位 0 持影歌并已亮出（V3），牌顶红 7——与宣言的「蓝 2」毫无关系。 */
-const seated = (over: Partial<Board> = {}, hands?: Card[][]) =>
+const seated = (over: BoardPatch = {}, hands?: Card[][]) =>
   table(hands ?? [[card("R", "3")], [card("B", "2"), card("Y", "5")], [card("B", "7"), card("Y", "2")]], {
     skills: ["diamond-3", null, null],
     revealed: [true, false, false],
@@ -26,7 +27,7 @@ const harvest = (s: GameState, declared: unknown = BLUE2) =>
     { type: "activateSkill", seat: 0, effectKey: "1", declared } as Action,
     ctx(),
   );
-const wid = (s: GameState) => `w${s.version}:${s.pendingWindow!.type}`;
+const wid = (s: GameState) => `w${s.version}:${topWindow(s)!.windowType}`;
 const respond = (s: GameState, seat: number, choice: string, cardIds?: string[], c = ctx()) =>
   applyAction(s, { type: "respond", seat, windowId: wid(s), choice, ...(cardIds && { cardIds }) }, c);
 
@@ -36,16 +37,16 @@ describe("影歌① 的宣言", () => {
   it("宣言进 public，窗口从下家开始按 direction 轮一圈（不含发动者）", () => {
     const r = harvest(seated());
     expect(r.rejected).toBeUndefined();
-    expect(r.state.pendingWindow!.type).toBe("soulHarvest");
-    expect(r.state.pendingWindow!.actors).toEqual([1]);
-    expect(r.state.board!.soulHarvest!.queue).toEqual([1, 2]);
+    expect(topWindow(r.state)!.windowType).toBe("soulHarvest");
+    expect(topWindow(r.state)!.actors).toEqual([1]);
+    expect(topWindowOf(r.state, "soulHarvest")!.privateContext.queue).toEqual([1, 2]);
     const started = r.events.find((e) => e.type === "soulHarvestStarted")!;
     expect(started.public).toEqual({ seat: 0, declared: BLUE2, actors: [1, 2] });
   });
 
   it("逆时针局面里顺序跟着 direction 走", () => {
     const r = harvest(seated({ direction: -1 }));
-    expect(r.state.board!.soulHarvest!.queue).toEqual([2, 1]);
+    expect(topWindowOf(r.state, "soulHarvest")!.privateContext.queue).toEqual([2, 1]);
   });
 
   it("不带宣言就发动不了", () => {
@@ -106,14 +107,14 @@ describe("影歌① 的三选一", () => {
     const r = respond(s, 1, "show-exact", [blue2.id]);
     expect(r.rejected).toBeUndefined();
     expect(r.state.board!.hands[1]).toHaveLength(2);
-    expect(r.state.board!.soulHarvest!.drawn).toBe(0);
+    expect(topWindowOf(r.state, "soulHarvest")!.publicContext.drawn).toBe(0);
   });
 
   it("同色或同数：亮出并摸 1（数值来自定义的 draws_partial）", () => {
     const s = opened();
     const r = respond(s, 1, "show-partial", [s.board!.hands[1][0].id]);
     expect(r.state.board!.hands[1]).toHaveLength(3);
-    expect(r.state.board!.soulHarvest!.drawn).toBe(1);
+    expect(topWindowOf(r.state, "soulHarvest")!.publicContext.drawn).toBe(1);
   });
 
   it("同数不同色也算半匹配（座位 2 的黄 2）", () => {
@@ -127,7 +128,7 @@ describe("影歌① 的三选一", () => {
   it("不亮：摸 3（数值来自定义的 draws）", () => {
     const r = respond(opened(), 1, "draw3");
     expect(r.state.board!.hands[1]).toHaveLength(5);
-    expect(r.state.board!.soulHarvest!.drawn).toBe(3);
+    expect(topWindowOf(r.state, "soulHarvest")!.publicContext.drawn).toBe(3);
   });
 
   it("手里有完美匹配也可以选摸 3——不强制选得最优", () => {
@@ -171,8 +172,7 @@ describe("影歌① 的结算", () => {
     const s = harvest(seated()).state;
     const one = respond(s, 1, "show-exact", [s.board!.hands[1][0].id]).state; // 摸 0
     const r = respond(one, 2, "draw3"); // 摸 3
-    expect(r.state.pendingWindow).toBeUndefined();
-    expect(r.state.board!.soulHarvest).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(markCount(r.state.board!, 0, "魂")).toBe(3);
     expect(r.events.find((e) => e.type === "soulHarvestEnded")!.public)
       .toEqual({ seat: 0, gained: 3, souls: 3 });
@@ -224,9 +224,9 @@ describe("影歌① 的结算", () => {
     const r = applyAction(s, { type: "claimTimeout", seat: 0, windowId: wid(s) }, late);
     expect(r.rejected).toBeUndefined();
     expect(r.state.board!.hands[1]).toHaveLength(5); // 按 draw3 结了
-    expect(r.state.pendingWindow!.actors).toEqual([2]);
+    expect(topWindow(r.state)!.actors).toEqual([2]);
     // deadline 顺延：下一个人重新拿到 30s
-    expect(r.state.pendingWindow!.deadline).toBe("2026-07-28T12:01:30.000Z");
+    expect(topWindow(r.state)!.deadline).toBe("2026-07-28T12:01:30.000Z");
   });
 
   it("没到点不能催", () => {
@@ -275,7 +275,7 @@ describe("影歌① 是整局一次的（S15 / once: once）", () => {
 // ---------------------------------------------------------------- ② 花魂跳过
 
 describe("影歌②：花 2 魂跳过本回合", () => {
-  const withSouls = (n: number, over: Partial<Board> = {}) =>
+  const withSouls = (n: number, over: BoardPatch = {}) =>
     seated({ marks: [{ 魂: n }, {}, {}], ...over });
   const skip = (s: GameState) => applyAction(s, { type: "activateSkill", seat: 0, effectKey: "2" }, ctx());
 
@@ -315,7 +315,7 @@ describe("影歌②：花 2 魂跳过本回合", () => {
 
 describe("影歌② 在惩罚回合（S15 / 06-Q39 / 06-Q10）", () => {
   /** 座位 1 打出 +2 指向座位 2（持影歌，已亮出，攒了 2 魂）。 */
-  const facing = (over: Partial<Board> = {}) =>
+  const facing = (over: BoardPatch = {}) =>
     table([[card("Y", "1")], [card("Y", "3")], [card("R", "3"), card("R", "4")]], {
       skills: [null, null, "diamond-3"],
       revealed: [false, false, true],
@@ -327,13 +327,16 @@ describe("影歌② 在惩罚回合（S15 / 06-Q39 / 06-Q10）", () => {
       ...over,
     }, {
       phase: "afterPlay",
-      pendingWindow: {
-        type: "punishStack",
+      resolutionStack: [{
+        kind: "window",
+        windowType: "punishStack",
         actors: [2],
         deadline: "2026-07-28T12:00:30.000Z",
         defaultChoice: "accept",
         resume: "play",
-      },
+        publicContext: { total: 2 },
+        privateContext: {},
+      }],
     });
 
   const soulSkip = (s: GameState) => respond(s, 2, "soul-skip");
@@ -350,7 +353,7 @@ describe("影歌② 在惩罚回合（S15 / 06-Q39 / 06-Q10）", () => {
     expect(r.state.board!.hands[2]).toHaveLength(2);
     expect(r.state.board!.punish!.total).toBe(2);
     expect(r.state.board!.punish!.segments).toHaveLength(1);
-    expect(r.state.pendingWindow!.actors).toEqual([0]); // 座位 2 的下家成了新的受罚者
+    expect(topWindow(r.state)!.actors).toEqual([0]); // 座位 2 的下家成了新的受罚者
     expect(r.events.map((e) => e.type)).toEqual(["turnSkipped", "punishWindowOpened"]);
   });
 
@@ -389,7 +392,7 @@ describe("影歌② 在惩罚回合（S15 / 06-Q39 / 06-Q10）", () => {
 
 describe("影歌② 不是一次性：同一条链绕回来还能再跳", () => {
   /** 3 人局：座位 1 链首打了 +2 指向座位 2（影歌，4 魂）；座位 0/1 手里各有一张 +2 可叠。 */
-  const chain = (over: Partial<Board> = {}) =>
+  const chain = (over: BoardPatch = {}) =>
     table(
       [[card("R", "+2"), card("Y", "1")], [card("R", "+2"), card("Y", "3")], [card("R", "3"), card("R", "4")]],
       {
@@ -404,29 +407,35 @@ describe("影歌② 不是一次性：同一条链绕回来还能再跳", () => 
       },
       {
         phase: "afterPlay",
-        pendingWindow: {
-          type: "punishStack", actors: [2], deadline: "2026-07-28T12:00:30.000Z",
-          defaultChoice: "accept", resume: "play",
-        },
+        resolutionStack: [{
+          kind: "window",
+          windowType: "punishStack",
+          actors: [2],
+          deadline: "2026-07-28T12:00:30.000Z",
+          defaultChoice: "accept",
+          resume: "play",
+          publicContext: { total: 2 },
+          privateContext: {},
+        }],
       },
     );
 
   /** 座位 2 跳过 → 0 叠一张 → 1 叠一张 → 窗口又回到座位 2。 */
   const roundTrip = (s: GameState) => {
     const skipped = respond(s, 2, "soul-skip").state;
-    expect(skipped.pendingWindow!.actors).toEqual([0]);
+    expect(topWindow(skipped)!.actors).toEqual([0]);
     const stacked = respond(skipped, 0, "stack").state;
     const played = applyAction(
       stacked, { type: "playCards", seat: 0, cardIds: [stacked.board!.hands[0][0].id] }, ctx(),
     ).state;
-    expect(played.pendingWindow!.actors).toEqual([1]);
+    expect(topWindow(played)!.actors).toEqual([1]);
     const again = respond(played, 1, "stack").state;
     return applyAction(again, { type: "playCards", seat: 1, cardIds: [again.board!.hands[1][0].id] }, ctx()).state;
   };
 
   it("链转一圈回来：魂够就再跳一次（②是 unlimited，不占次数账）", () => {
     const back = roundTrip(chain());
-    expect(back.pendingWindow!.actors).toEqual([2]);
+    expect(topWindow(back)!.actors).toEqual([2]);
     expect(markCount(back.board!, 2, "魂")).toBe(2);
 
     const twice = respond(back, 2, "soul-skip");
@@ -444,7 +453,7 @@ describe("影歌② 不是一次性：同一条链绕回来还能再跳", () => 
       stacked, { type: "playCards", seat: 0, cardIds: [stacked.board!.hands[0][0].id] }, ctx(),
     ).state;
     // 座位 2 跳过 + 座位 0 叠一张 → 窗口落回链首座位 1 自己头上
-    expect(played.pendingWindow!.actors).toEqual([1]);
+    expect(topWindow(played)!.actors).toEqual([1]);
 
     const eaten = respond(played, 1, "accept");
     expect(eaten.rejected).toBeUndefined();

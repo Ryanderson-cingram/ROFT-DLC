@@ -7,42 +7,37 @@
  * ① 主动：掷 1 骰，当前被你封印的那个人摸等量（0/1/2）。骰子走 `rollWithTakeover`
  *   （强袭②可接管），所以「摸牌」是一条可序列化的 `ResumeSpec`，不是闭包。
  *
- * 封印的**消费**全场已经就位（`suppression` 认识 `"封印"`：主动发不了、被动不生效、
- * 亮不出来）；这里只管赋予与解除，以及 `sealedBy` 这本「谁封的我」的账。
+ * 封印的赋予、同源顶替（`maxTargetsPerSource: 1`）、触发点自动解除（`liftTriggers: ["on_punish_initiated"]`）
+ * 以及施加者/目标查询已全部下沉到结构化状态原语（`status-registry.ts` + `statuses.ts`），
+ * 不再维护平行的 `Board.sealedBy` 账本。
  */
-import { rollWithTakeover, sealedOff } from "./dice.ts";
+import { DEFAULT_ENGINE_CONFIG } from "../config.ts";
+import { rollWithTakeover } from "./dice.ts";
 import { drawCards, drawEvents, giveTo } from "./draw.ts";
-import { commit, reject } from "../legal.ts";
-import { SKILL_DATA } from "../skills/draw-passives.ts";
-import { grantStatus, removeStatus } from "../skills/primitives/statuses.ts";
-import type { SkillData } from "../skills/draw-passives.ts";
+import { reject } from "../legal.ts";
+import { SKILL_DATA } from "../skills/data.ts";
+import { liveDef } from "../skills/live.ts";
+import {
+  applyStatusGrant, liftStatusesOnTrigger, SEALED, statusTargetsBy,
+} from "../skills/primitives/statuses.ts";
+import type { EngineConfig } from "../config.ts";
+import type { SkillData } from "../skills/data.ts";
 import type { SkillEffect } from "../skills/types.ts";
 import type { ApplyResult, Board, Ctx, EngineEvent, GameState } from "../types.ts";
 
-/** 03 §4 的状态名。压制层认的就是这四个字，两边必须一致。 */
-const SEALED = "封印";
-
-/** 谁封的我。缺席 = 一个人都没被封。 */
-const bookOf = (b: Board): (number | null)[] => b.sealedBy ?? b.hands.map(() => null);
-
 /**
- * `seat` 此刻有没有「惩罚被吃下就封印对方」这条被动。按定义找，不认技能 id：
- * `kind: status_grant` + `window: on_punish_resolve`。
- * V3 没亮出不算数；自己被封印时这条被动也一并关掉（01-P9，同 `draw-passives` 的理由）。
+ * `seat` 此刻有没有「惩罚被吃下就封印对方」这条被动（经 `liveDef` 统一门禁）。
  */
-const sealEffect = (b: Board, seat: number, data: SkillData): SkillEffect | undefined => {
-  const id = b.skills[seat];
-  const def = id && b.revealed[seat] ? data.byId.get(id) : undefined;
-  if (!def || sealedOff(b, seat, def)) return undefined;
-  return def.effects?.find(isSealGrant);
-};
+const sealEffect = (b: Board, seat: number, data: SkillData): SkillEffect | undefined =>
+  liveDef(b, seat, data)?.effects?.find(isSealGrant);
 
-/** 血棘那条的形状：`kind: status_grant` + `window: on_punish_resolve`。 */
-export const isSealGrant = (e: SkillEffect) => e.kind === "status_grant" && e.window === "on_punish_resolve";
+/** 血棘♦2 被动显式行为：`seal_on_punish`。 */
+export const isSealGrant = (e: SkillEffect) => e.behavior === "seal_on_punish";
 
 /**
  * 惩罚被吃下：若**链首**（01-P8，中间叠牌者有血棘无效）亮着血棘，封印受罚者。
- * 01-P14 的解除条件之一在这里落地：同一血棘至多罩一人，旧目标当场解封。
+ * 01-P14 的解除条件之一（同一血棘至多罩一人，旧目标当场解封）由
+ * `STATUS_REGISTRY["封印"].maxTargetsPerSource = 1` 在 `applyStatusGrant` 内原子完成。
  * 没有血棘则原样返回，调用方不必先问。
  */
 export function applySeal(
@@ -56,40 +51,36 @@ export function applySeal(
   if (initiator === victim) return { board: b, events: [] };
   if (!sealEffect(b, initiator, data)) return { board: b, events: [] };
 
-  const events: EngineEvent[] = [];
-  const sealedBy = bookOf(b).slice();
-  let board = b;
-  sealedBy.forEach((by, s) => {
-    if (by !== initiator || s === victim) return;
-    board = removeStatus(board, s, SEALED);
-    sealedBy[s] = null;
-    events.push({ type: "sealLifted", public: { seat: s, reason: "replaced" } });
+  const { board, granted, replacedSeats } = applyStatusGrant(b, victim, SEALED, {
+    bySeat: initiator,
+    sourceSkill: b.skills[initiator] ?? undefined,
+    data,
   });
-  sealedBy[victim] = initiator;
-  return {
-    board: { ...grantStatus(board, victim, SEALED), sealedBy },
-    events: [...events, { type: "sealed", public: { seat: victim, by: initiator } }],
-  };
+  const events: EngineEvent[] = replacedSeats.map((s) => ({
+    type: "sealLifted",
+    public: { seat: s, reason: "replaced" },
+  }));
+  if (granted) events.push({ type: "sealed", public: { seat: victim, by: initiator } });
+  return { board, events };
 }
 
 /**
  * 01-P14 的另一条解除条件：被封者**链首**打出 +2/+4 → 打出即解除。
- * 「打出即」很要紧：解封要排在这次出牌的其余结算之前，那条链里他自己的技能已经恢复。
- * 叠链（非链首）不解除——链首与否由调用方按 `b.punish` 判断。没被封则原样返回。
+ * 委托 `liftStatusesOnTrigger(b, seat, "on_punish_initiated")` 驱动。
+ * 叠链（非链首）不解除——链首与否由调用方按 `b.punish` 判断。没被封则返回 null。
  */
 export function liftSeal(b: Board, seat: number): { board: Board; events: EngineEvent[] } | null {
-  if (bookOf(b)[seat] === null) return null;
-  return {
-    board: { ...removeStatus(b, seat, SEALED), sealedBy: bookOf(b).map((by, s) => (s === seat ? null : by)) },
-    events: [{ type: "sealLifted", public: { seat, reason: "initiated" } }],
-  };
+  const { board, lifted } = liftStatusesOnTrigger(b, seat, "on_punish_initiated");
+  if (lifted.length === 0) return null;
+  const events: EngineEvent[] = lifted
+    .filter((s) => s.id === SEALED)
+    .map(() => ({ type: "sealLifted", public: { seat, reason: "initiated" } }));
+  return { board, events };
 }
 
 /** 此刻被 `seat` 封印着的那个人（04 ♦2①的目标）。没有 = undefined。 */
-export const sealedTargetOf = (b: Board, seat: number): number | undefined => {
-  const i = bookOf(b).indexOf(seat);
-  return i < 0 ? undefined : i;
-};
+export const sealedTargetOf = (b: Board, seat: number): number | undefined =>
+  statusTargetsBy(b, seat, SEALED)[0];
 
 /**
  * ①：掷骰放血。目标是「当前被你封印的那个人」——没有就发动不了（04 ♦2 补齐：无目标不可发动）。
@@ -115,21 +106,23 @@ export function drainRoll(
  * 但他的恩惠此刻正被封着（06-Q36），实践中减不掉。
  */
 export function resumeBloodthorn(
-  state: GameState,
   board: Board,
   spec: { seat: number; target: number },
   values: number[],
   ctx: Ctx,
-): ApplyResult {
+  cfg: EngineConfig = DEFAULT_ENGINE_CONFIG,
+): { board: Board; events: EngineEvent[] } {
   // 点数之和：定义给的是 1 颗，写成求和是为了颗数改了这里也不用动
   const base = values.reduce((a, v) => a + v, 0);
   const { board: b, drawn, reshuffledOrder } = drawCards(
     board,
     { kind: "skill", base, seat: spec.target, initiator: spec.seat },
     ctx.rng,
+    [],
+    cfg,
   );
   return {
-    state: commit(state, { ...b, hands: giveTo(b, spec.target, drawn) }),
+    board: { ...b, hands: giveTo(b, spec.target, drawn) },
     events: drawEvents(spec.target, drawn, reshuffledOrder),
   };
 }

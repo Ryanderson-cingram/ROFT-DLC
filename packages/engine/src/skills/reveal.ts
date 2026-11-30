@@ -45,6 +45,12 @@ export function revealAllowedOutOfTurn(b: Board, seat: number, def?: SkillDef): 
   return !!def?.reveal_window && OUT_OF_TURN.has(def.reveal_window);
 }
 
+/** 基于已定位的 `SkillDef` 结算亮出定色（供触发总线复用已采集的 `TriggerActor`，免重复查表）。 */
+export function settleOnRevealForDef(b: Board, seat: number, def: SkillDef): Board {
+  const color = colorFromBottom(b);
+  return color ? { ...b, chosen: { ...b.chosen, [def.id]: { key: color, seat } } } : b;
+}
+
 /**
  * 亮出那一刻要当场结算的东西（02 §2 的 `kind: on_reveal`）。
  * 目前只有一支：专精♥9「亮出时底牌定色」——定下来的色存进 `Board.chosen`
@@ -55,6 +61,5 @@ export function settleOnReveal(b: Board, seat: number, data: SkillData = SKILL_D
   const id = b.skills[seat];
   const def = id ? data.byId.get(id) : undefined;
   if (!def || !(def.effects ?? []).some(definesColorAtReveal)) return b;
-  const color = colorFromBottom(b);
-  return color ? { ...b, chosen: { ...b.chosen, [def.id]: { key: color, seat } } } : b;
+  return settleOnRevealForDef(b, seat, def);
 }

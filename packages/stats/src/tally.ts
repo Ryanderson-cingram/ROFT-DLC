@@ -111,7 +111,8 @@ export function tallyGame(
     const p = e.public;
     switch (e.type) {
       case "gameStarted":
-        starter = num(p.starter);
+        // 新事件显式带 firstSeat；历史单测里 starter 为座位号；真实旧事件里 starter 是起始牌对象，开局恒由座位 0 先手
+        starter = num(p.firstSeat) ?? num(p.starter) ?? 0;
         break;
       case "turnEnded":
         turns += 1;
@@ -227,6 +228,11 @@ export function tallyGame(
         if (d) d.marksGained += num(p.n) ?? 0;
         break;
       }
+      case "soulHarvestEnded": {
+        const d = at(p.seat);
+        if (d) d.marksGained += num(p.gained) ?? 0;
+        break;
+      }
       case "sealed": {
         const d = at(p.seat);
         if (d) d.sealedCount += 1;
@@ -237,6 +243,14 @@ export function tallyGame(
   }
 
   // ---- 收尾：把只有终局才知道的东西补齐 ----
+  // 隐私保护后 allianceRefused.public 不再点名拒绝者（V3），终局从服务端 Board.allianceRefusedBy 补齐
+  if (typeof board?.allianceRefusedBy === "number" && !refusedAlliance[board.allianceRefusedBy]) {
+    const d = at(board.allianceRefusedBy);
+    if (d) d.alliancesRefused += 1;
+    refusedAlliance[board.allianceRefusedBy] = true;
+  }
+  // 真实对局中 turnEnded 只在显式 endTurn 时发出，真实回合数以 Board.turn 为准（缺席时回落到事件计数）
+  const totalTurns = board?.turn ?? turns;
   const nightWatch = localHour >= 0 && localHour < NIGHT_UNTIL;
   const reshuffles = board?.reshuffles ?? 0;
   const result = new Map<number, { delta: SeatDelta; flags: GameFlags }>();
@@ -249,9 +263,9 @@ export function tallyGame(
     d.games = 1;
     d.wins = won ? 1 : 0;
     d.draws = drew ? 1 : 0;
-    d.turns = turns;
-    d.longestGameTurns = turns;
-    if (won) d.fastestWinTurns = turns;
+    d.turns = totalTurns;
+    d.longestGameTurns = totalTurns;
+    if (won) d.fastestWinTurns = totalTurns;
     if (starter === seat) {
       d.gamesFirst = 1;
       if (won) d.winsFirst = 1;
@@ -281,7 +295,7 @@ export function tallyGame(
         colorSweep: (["R", "G", "B", "Y"] as const).every((c) => colors[c] >= SWEEP_PER_COLOR),
         bigDeflect: bigDeflect[seat],
         bareHandedWin: won && !calledUno[seat] && !gotCaught[seat],
-        swiftWin: won && turns <= SWIFT_TURNS,
+        swiftWin: won && totalTurns <= SWIFT_TURNS,
         facelessWin: won && !revealed[seat],
         loneWolfWin: won && refusedAlliance[seat] && !formedAlliance[seat],
         nightWatch,

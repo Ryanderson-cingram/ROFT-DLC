@@ -4,7 +4,7 @@
  * spec：`docs/superpowers/specs/2026-08-01-gods-cards/01-毒.md`
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, buildDeck, legalActions } from "../../src/index.ts";
+import { applyAction, buildDeck, legalActions, topWindow } from "../../src/index.ts";
 import { card, ctx, table } from "../helpers.ts";
 
 const R7 = card("R", "7");
@@ -30,7 +30,7 @@ describe("毒（05 §2b）", () => {
     expect(b.activeFace ?? null).toBeNull();
     expect(b.currentSeat).toBe(1);
     // 没开任何窗口，一次 apply 跑完
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.state.version).toBe(11);
   });
 
@@ -113,7 +113,7 @@ describe("毒（05 §2b）", () => {
     expect(applyAction(s, { type: "playCards", seat: 0, cardIds: [p.id] }, ctx()).rejected?.reason)
       .toBe("color_required");
     expect(
-      applyAction(s, { type: "playCards", seat: 0, cardIds: [p.id], chosenColor: "R", shuffleChoice: "shuffle" }, ctx())
+      applyAction(s, { type: "playCards", seat: 0, cardIds: [p.id], chosenColor: "R", mode: "shuffle" }, ctx())
         .rejected?.reason,
     ).toBe("shuffle_choice_not_allowed");
   });

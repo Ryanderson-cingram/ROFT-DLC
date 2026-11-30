@@ -38,11 +38,47 @@ export type DrawLayer = 'L0' | 'L1' | 'L2' | 'L3' | 'L4' | 'L5' | 'L6';
 /** 01-V2 白名单亮出时机；缺席 = 01-V1 默认「仅己方回合」 */
 export type RevealWindow = 'own_turn' | 'any_time' | 'when_skipped' | 'when_challenged_uno';
 
+/**
+ * 显式行为标识（02-methodology §6）：取代按字段组合/否定猜测机制的脆弱指纹匹配。
+ * 仅标注非纯通用数据原语的具体行为语义（纯 L2/L3/L4/L5/L6 摸牌修正与纯状态免疫可省略）。
+ * 与 `scripts/gen-skill-defs.ts::ENUMS.behavior` 双向同步（由 `skill-defs.test.ts` 守门）。
+ */
+export type SkillBehavior =
+  | 'card_value_boost'
+  | 'multi_play'
+  | 'waive_draw_obligation'
+  | 'dissent_bounce'
+  | 'dissent_gain'
+  | 'dissent_spend'
+  | 'specialty_color'
+  | 'damnation_roll'
+  | 'assault_dice'
+  | 'dice_takeover'
+  | 'seal_on_punish'
+  | 'bloodthorn_drain'
+  | 'soul_harvest'
+  | 'soul_skip'
+  | 'raid_interrupt'
+  | 'farstar_stack'
+  | 'steadfast_cycle'
+  | 'alliance_pair'
+  | 'alliance_swap'
+  | 'alliance_draw_offer'
+  | 'eight_gates_draw'
+  | 'turn_end_status_grant'
+  | 'steal_dice'
+  | 'steal_swap'
+  | 'final_card_relax'
+  | 'bard_sing'
+  | 'global_color_lock';
+
 /** 子效果（02-methodology §1「子效果 effects[]」）。null = 文档未裁定。 */
 export interface SkillEffect {
   /** `1` / `2` / `3` / `passive` / `on_reveal`，与 04 散文里的 ①②③ 对应 */
   key: string;
   kind?: SkillEffectKind | null;
+  /** 显式行为标识（02 §6）；引擎据此分派专用逻辑，不再靠字段指纹猜技能 */
+  behavior?: SkillBehavior | null;
   window?: SkillWindow | null;
   /** 弃牌 / 标记 / 一次性等代价，自然语言**给人读**；同一个数的机读版在 `values` */
   cost?: string | null;
@@ -51,6 +87,11 @@ export interface SkillEffect {
    * 键为 §7 的层名（`L2` / `L5`…）或 `discard` / `draws` / `marks` / `dice` / `card_value` / `max`。
    */
   values?: Record<string, number> | null;
+  /**
+   * 本效果获得或消耗的标记名（03 §5，如 `魂` / `盗` / `异`）。
+   * 与 `mark_cap` 解耦：无上限标记也可显式声明，引擎不再把标记名写死在代码里。
+   */
+  mark?: string | null;
   /**
    * 标记上限，键就是 03 §5 的标记名（`{ 魂: 6 }`）。这是「标记名 ↔ 上限」的**唯一**机读落点：
    * `values.max` 认不出自己管的是哪个标记（精英♥3 的 `max: 9` 管的是牌面点数），
@@ -67,8 +108,8 @@ export interface SkillEffect {
   stacks_with_turn_limit?: boolean | null;
   /** 压制例外（06-Q39）：本效果无视的压制来源，如影歌② `["punish_turn"]`。封印不可例外（`sealable` 管）。 */
   suppression_exempt?: string[] | null;
-  /** 如血棘「优先其他技能」 */
-  priority?: boolean | null;
+  /** 冲突优先级（02-methodology §6；支持整数、分级名归一化后的数字，以及向后兼容的 `true` = 1 / `false` = 0） */
+  priority?: boolean | number | null;
   /**
    * 本条子效果是**哪条主动的一个选项**（写那条主动的 `key`，02 §6）。
    * 选项**被选中时才生效**；选的动作 = 发动那条主动并报这个选项的 key，V7 额度记在父主动上。

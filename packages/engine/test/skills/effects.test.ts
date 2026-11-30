@@ -11,11 +11,12 @@ import type { SkillData } from "../../src/skills/draw-passives.ts";
 import type { SkillDef, SkillEffect } from "../../src/skills/types.ts";
 import type { Board, GameState, PunishChain } from "../../src/types.ts";
 import { card, ctx, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 
 const hand = (n: number) => Array.from({ length: n }, () => card("B", "5"));
 
 /** 座位 0 持有 skill 并已亮出（V3：亮出才生效）。 */
-const seated = (skill: string, over: Partial<Board> = {}, state: Partial<GameState> = {}) =>
+const seated = (skill: string, over: BoardPatch = {}, state: Partial<GameState> = {}) =>
   table([[card("R", "3"), card("R", "4")], [card("Y", "1")], [card("Y", "2")]], {
     skills: [skill, null, null],
     revealed: [true, false, false],
@@ -31,24 +32,29 @@ const chain = (...draws: number[]): PunishChain => ({
 });
 
 /** 摆一个「座位 0 面前有惩罚窗口，等他 accept」的局面。currentSeat 是打出惩罚牌的人。 */
-const facingPunish = (skill: string | null, over: Partial<Board> = {}, ...draws: number[]) =>
-  table([[], [card("Y", "1")], [card("Y", "2")]], {
+const facingPunish = (skill: string | null, over: BoardPatch = {}, ...draws: number[]) => {
+  const c = chain(...(draws.length ? draws : [2]));
+  return table([[], [card("Y", "1")], [card("Y", "2")]], {
     skills: [skill, null, null],
     revealed: [skill !== null, false, false],
     drawPile: hand(30),
-    punish: chain(...(draws.length ? draws : [2])),
+    punish: c,
     currentSeat: 1,
     ...over,
   }, {
     phase: "afterPlay",
-    pendingWindow: {
-      type: "punishStack",
+    resolutionStack: [{
+      kind: "window",
+      windowType: "punishStack",
       actors: [0],
       deadline: "2026-07-28T12:00:30.000Z",
       defaultChoice: "accept",
       resume: "play",
-    },
+      publicContext: { total: c.total },
+      privateContext: {},
+    }],
   });
+};
 
 const eat = (s: GameState) =>
   applyAction(s, { type: "respond", seat: 0, windowId: "w10:punishStack", choice: "accept" }, ctx());
@@ -197,8 +203,8 @@ describe("恩惠♥1：被动，惩罚/他人技能摸牌 −2（至少 1）", (
   it("修正是按定义里的 layer 逐层生成的，不是硬编码的两条", () => {
     const b = seated("heart-1").board!;
     expect(drawModifiersFor(b, { kind: "punish", base: 6, seat: 0 })).toEqual([
-      { layer: "L2", source: "恩惠", delta: -2 },
-      { layer: "L5", source: "恩惠", min: 1 },
+      { layer: "L2", source: "恩惠", delta: -2, seat: 0 },
+      { layer: "L5", source: "恩惠", min: 1, seat: 0 },
     ]);
   });
 });
@@ -240,7 +246,7 @@ describe("数据驱动：改定义，行为跟着变，引擎代码一行不动"
   it("忍戒的多摸上限来自定义：改 values.L6，上限跟着变", () => {
     const b = seated("spade-j").board!;
     expect(drawModifiersFor(b, req, SKILL_DATA)).toEqual([
-      { layer: "L6", source: "忍戒", procedure: "draw_then_discard", values: { L6: 6 } },
+      { layer: "L6", source: "忍戒", procedure: "draw_then_discard", values: { L6: 6 }, seat: 0 },
     ]);
     expect(drawModifiersFor(b, req, withEffect("spade-j", { values: { L6: 2 } }))[0]).toMatchObject({ values: { L6: 2 } });
     // L6 只改执行方式，摸牌数一点不动（02 §7）：基数 6 进 6 出
@@ -260,5 +266,16 @@ describe("数据驱动：改定义，行为跟着变，引擎代码一行不动"
     expect(r.rejected).toBeUndefined();
     expect(r.state.board!.hands[0]).toHaveLength(3);
     expect(r.state.board!.drawPile).toHaveLength(18);
+  });
+
+  it("恒心在 discard >= 2 时拒绝重复 cardIds，防止刷牌进弃牌堆", () => {
+    const c1 = card("R", "3");
+    const c2 = card("R", "4");
+    const s = seated("spade-1", { hands: [[c1, c2], [card("Y", "1")], [card("Y", "2")]] });
+    const two = withEffect("spade-1", { values: { discard: 2, draws: 2 } });
+    const dup = activateSkill(s, { seat: 0, effectKey: "1", cardIds: [c1.id, c1.id] }, ctx(), two);
+    expect(dup.rejected?.reason).toBe("cost_unpayable");
+    expect(dup.state).toBe(s);
+    expect(dup.state.board!.discardPile).toEqual([]);
   });
 });

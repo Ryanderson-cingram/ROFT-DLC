@@ -1,13 +1,13 @@
 // 喊 UNO 与抓漏喊。规则：01-U6/U7 + 「U6/U7 补充」（2026-08-01 改判：声明的作用域是你的这个回合）。
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions, projectView } from "../src/index.ts";
+import { applyAction, legalActions, projectView, topWindow } from "../src/index.ts";
 import { UNO_GRACE_MS } from "../src/legal.ts";
 import { card, ctx, ctxAfter, NOW, table } from "./helpers.ts";
 import type { Board, Card, GameState } from "../src/types.ts";
 
 const R7 = card("R", "7");
 const filler = (n: number) => Array.from({ length: n }, () => card("G", "9"));
-const wid = (s: GameState) => `w${s.version}:${s.pendingWindow!.type}`;
+const wid = (s: GameState) => `w${s.version}:${topWindow(s)!.windowType}`;
 
 /** 座位 0 手持两张红牌（打一张就剩 1），座位 1/2 各 1 张。 */
 const twoCards = (over: Partial<Board> = {}) =>
@@ -241,7 +241,7 @@ describe("U6 声明的作用域是你的这个回合", () => {
       revealed: [true, true, false],
     });
     const opened = applyAction(s, { type: "playCards", seat: 0, cardIds: pair.map((c) => c.id) }, ctx()).state;
-    expect(opened.pendingWindow?.type).toBe("interrupt");
+    expect(topWindow(opened)?.windowType).toBe("interrupt");
     // 两张一次落地 → 手上只剩红 9；回合还是他的，所以抓不得（宽限期）
     expect(opened.board!.hands[0]).toHaveLength(1);
     expect(opened.board!.currentSeat).toBe(0);
@@ -293,11 +293,11 @@ describe("U6 声明的作用域是你的这个回合", () => {
     expect(said.rejected).toBeUndefined();
     const opened = applyAction(
       said.state,
-      { type: "playCards", seat: 0, cardIds: [sh.id], chosenColor: "B", shuffleChoice: "drawDiscard" },
+      { type: "playCards", seat: 0, cardIds: [sh.id], chosenColor: "B", mode: "drawDiscard" },
       ctx(),
     ).state;
     // 打出去那一刻手牌为 0（洗牌是功能牌，U5 不判胜），摸 1 之后是 1 张，窗口挂着
-    expect(opened.pendingWindow?.type).toBe("drawDiscard");
+    expect(topWindow(opened)?.windowType).toBe("drawDiscard");
     expect(opened.board!.saidUno[0]).toBe(true);
 
     const done = applyAction(
@@ -446,7 +446,7 @@ describe("司夜②换牌与已喊（04 ♣3 2026-07-31 裁定，改判后仍成
 
   it("把目标顶离 1 张 → 目标的已喊作废，还完牌须重喊、当场可抓", () => {
     const s = nightlord({ saidUno: [false, true, false] });
-    const drawn = applyAction(s, { type: "stealSwap", seat: 0, target: 1 }, ctx()).state;
+    const drawn = applyAction(s, { type: "activateSkill", seat: 0, effectKey: "2", target: 1 }, ctx()).state;
     expect(drawn.board!.hands[1]).toHaveLength(0);
     expect(drawn.board!.saidUno[1]).toBe(false);
 
@@ -463,7 +463,7 @@ describe("司夜②换牌与已喊（04 ♣3 2026-07-31 裁定，改判后仍成
   it("不作废**司夜自己**的已喊：他在自己的回合里，手牌 1→2→1 都不管", () => {
     // 「回合内不清」保护的是**本回合按过按钮**的那一声，所以 unoThisTurn 要跟着立
     const s = nightlord({ saidUno: [true, false, false], unoThisTurn: [true, false, false] });
-    const drawn = applyAction(s, { type: "stealSwap", seat: 0, target: 2 }, ctx()).state;
+    const drawn = applyAction(s, { type: "activateSkill", seat: 0, effectKey: "2", target: 2 }, ctx()).state;
     expect(drawn.board!.hands[0]).toHaveLength(2);
     expect(drawn.board!.saidUno[0]).toBe(true);
 
@@ -478,7 +478,7 @@ describe("司夜②换牌与已喊（04 ♣3 2026-07-31 裁定，改判后仍成
 
   it("换牌窗口挂着时目标手上的 1 张是假象，抓不得", () => {
     const s = nightlord({ hands: [[card("R", "3")], [card("Y", "1"), card("Y", "5")], [card("Y", "2")]] as Card[][] });
-    const drawn = applyAction(s, { type: "stealSwap", seat: 0, target: 1 }, ctx()).state;
+    const drawn = applyAction(s, { type: "activateSkill", seat: 0, effectKey: "2", target: 1 }, ctx()).state;
     expect(drawn.board!.hands[1]).toHaveLength(1);
     expect(catchIt(drawn, 2, 1).rejected?.reason).toBe("not_catchable");
   });
@@ -518,17 +518,23 @@ describe("U7 抓漏喊", () => {
 
   it("反应窗口不挡补喊与抓（U7 明文含窗口期间）", () => {
     const s = exposed({ punish: { initiator: 0, segments: [{ seat: 0, face: "+2", draw: 2 }], total: 2 } });
-    const withWindow = {
+    const withWindow: GameState = {
       ...s,
-      phase: "afterPlay" as const,
-      pendingWindow: {
-        type: "punishStack", actors: [2], deadline: "2026-07-28T12:00:30.000Z",
-        defaultChoice: "accept", resume: "play" as const,
-      },
+      phase: "afterPlay",
+      resolutionStack: [{
+        kind: "window",
+        windowType: "punishStack",
+        actors: [2],
+        deadline: "2026-07-28T12:00:30.000Z",
+        defaultChoice: "accept",
+        resume: "play",
+        publicContext: { total: 2 },
+        privateContext: {},
+      }],
     };
     const r = catchIt(withWindow, 2, 1);
     expect(r.rejected).toBeUndefined();
-    expect(r.state.pendingWindow).toBeDefined(); // 窗口原样保留
+    expect(topWindow(r.state)).toBeDefined(); // 窗口原样保留
     expect(legalActions(withWindow, 0)).toContainEqual({ type: "catchUno", seat: 0, target: 1 });
   });
 });

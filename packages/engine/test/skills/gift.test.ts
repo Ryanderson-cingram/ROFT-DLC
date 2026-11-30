@@ -12,10 +12,11 @@
  * 4. 惩罚轮（选了叠）不给空过（P3：选了叠就得叠）
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions } from "../../src/index.ts";
+import { applyAction, legalActions, topWindow, topWindowOf } from "../../src/index.ts";
 import { drawIsForced, mustDrawWhenStuck } from "../../src/skills/gift.ts";
 import { SKILL_DATA } from "../../src/skills/draw-passives.ts";
 import { card, ctx, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 import type { SkillData } from "../../src/skills/draw-passives.ts";
 import type { Board, Card, GameState, PunishChain } from "../../src/types.ts";
 
@@ -25,7 +26,7 @@ const filler = (n: number) => Array.from({ length: n }, () => card("G", "9"));
 const STUCK = () => [card("B", "3"), card("Y", "9")];
 
 /** 座位 0 亮着 `skill`、轮到他；牌顶红 7。 */
-const seated = (hand: Card[], skill: string | null = "heart-5", over: Partial<Board> = {}): GameState =>
+const seated = (hand: Card[], skill: string | null = "heart-5", over: BoardPatch = {}): GameState =>
   table([hand, [card("B", "5")], [card("B", "6")]], {
     playedPile: [R7],
     drawPile: filler(20),
@@ -109,9 +110,16 @@ describe("神授：什么时候**不能**空过", () => {
   it("挂着反应窗口时谁都不能结束回合", () => {
     const s: GameState = {
       ...seated(STUCK()),
-      pendingWindow: {
-        type: "punishStack", actors: [1], deadline: "2026-07-28T12:00:30.000Z", defaultChoice: "accept", resume: "play",
-      },
+      resolutionStack: [{
+        kind: "window",
+        windowType: "punishStack",
+        actors: [1],
+        deadline: "2026-07-28T12:00:30.000Z",
+        defaultChoice: "accept",
+        resume: "play",
+        publicContext: { total: 2 },
+        privateContext: {},
+      }],
     };
     expect(endTurn(s).rejected?.reason).toBe("pending_window");
   });
@@ -155,9 +163,9 @@ describe("神授：判据是唯一出处（恋战将来问同一个）", () => {
     expect(mustDrawWhenStuck(seated([card("R", "3")]).board!, 0)).toBe(true);
   });
 
-  it("数据驱动：把定义里的 draw_obligation 去掉，行为立刻回到 U1", () => {
+  it("数据驱动：把定义里的 waive_draw_obligation 行为去掉，行为立刻回到 U1", () => {
     const b = seated(STUCK()).board!;
-    expect(mustDrawWhenStuck(b, 0, withEffect("heart-5", { modifies: [] }))).toBe(true);
+    expect(mustDrawWhenStuck(b, 0, withEffect("heart-5", { behavior: undefined }))).toBe(true);
   });
 });
 
@@ -188,20 +196,27 @@ describe("神授：五种情形照摸，其余一律先问一句（01-S17b）", 
     const s: GameState = {
       ...seated(STUCK(), "heart-5", { currentSeat: 1, punish: chain }),
       phase: "play",
-      pendingWindow: {
-        type: "punishStack", actors: [0], deadline: "2026-07-28T12:00:30.000Z", defaultChoice: "accept", resume: "play",
-      },
+      resolutionStack: [{
+        kind: "window",
+        windowType: "punishStack",
+        actors: [0],
+        deadline: "2026-07-28T12:00:30.000Z",
+        defaultChoice: "accept",
+        resume: "play",
+        publicContext: { total: chain.total },
+        privateContext: {},
+      }],
     };
     const r = applyAction(s, { type: "respond", seat: 0, windowId: `w${s.version}:punishStack`, choice: "accept" }, ctx());
     expect(r.state.board!.hands[0]).toHaveLength(2 + 4);
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
   });
 
   it("④ 打出的最后一张是非数字牌 → U5 的补摸照摸（不问）", () => {
     const rev = card("R", "rev");
     const r = applyAction(seated([rev], "heart-5"), { type: "playCards", seat: 0, cardIds: [rev.id] }, ctx());
     expect(r.state.board!.hands[0]).toHaveLength(1); // 补摸的那张
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
   });
 
   it("⑤ 被抓漏喊的罚摸照摸（不问）", () => {
@@ -219,10 +234,10 @@ describe("神授：五种情形照摸，其余一律先问一句（01-S17b）", 
     const shuffle = card(null, "shuffle");
     const s = seated([shuffle, card("R", "3")], "heart-5", { rulePack: "gods" });
     const played = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [shuffle.id], chosenColor: "R", shuffleChoice: "drawDiscard" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [shuffle.id], chosenColor: "R", mode: "drawDiscard" }, ctx(),
     );
-    expect(played.state.pendingWindow?.type).toBe("drawOffer");
-    expect(played.state.board!.drawOffer).toMatchObject({ seat: 0, req: { base: 1 } });
+    expect(topWindow(played.state)?.windowType).toBe("drawOffer");
+    expect(topWindowOf(played.state, "drawOffer")?.publicContext).toEqual({ seat: 0, picks: 1 });
     expect(played.state.board!.hands[0]).toHaveLength(1); // 只出掉了洗牌牌，一张没摸
 
     const declined = applyAction(
@@ -236,9 +251,9 @@ describe("神授：五种情形照摸，其余一律先问一句（01-S17b）", 
     const shuffle = card(null, "shuffle");
     const s = seated([shuffle, card("R", "3")], null, { rulePack: "gods" });
     const played = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [shuffle.id], chosenColor: "R", shuffleChoice: "drawDiscard" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [shuffle.id], chosenColor: "R", mode: "drawDiscard" }, ctx(),
     );
-    expect(played.state.pendingWindow?.type).toBe("drawDiscard");
+    expect(topWindow(played.state)?.windowType).toBe("drawDiscard");
     expect(played.state.board!.hands[0]).toHaveLength(2); // 1 张原有 + 摸的 1 张，等着弃
   });
 
@@ -246,12 +261,12 @@ describe("神授：五种情形照摸，其余一律先问一句（01-S17b）", 
     const shuffle = card(null, "shuffle");
     const s = seated([shuffle, card("R", "3")], "heart-5", { rulePack: "gods" });
     const played = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [shuffle.id], chosenColor: "R", shuffleChoice: "drawDiscard" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [shuffle.id], chosenColor: "R", mode: "drawDiscard" }, ctx(),
     );
     const took = applyAction(
       played.state, { type: "respond", seat: 0, windowId: `w${played.state.version}:drawOffer`, choice: "take" }, ctx(),
     );
-    expect(took.state.pendingWindow?.type).toBe("drawDiscard");
+    expect(topWindow(took.state)?.windowType).toBe("drawDiscard");
     expect(took.state.board!.hands[0]).toHaveLength(2);
   });
 });

@@ -6,15 +6,16 @@
  * 接管重掷之后的点数同样看不见。
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, projectView } from "../src/index.ts";
+import { applyAction, projectView, topWindow } from "../src/index.ts";
 import { card, ctx, roll, table } from "./helpers.ts";
-import type { Board, GameState } from "../src/types.ts";
+import type { BoardPatch } from "./helpers.ts";
+import type { GameState } from "../src/types.ts";
 
 const deck = () => Array.from({ length: 30 }, () => card("G", "9"));
-const wid = (s: GameState) => `w${s.version}:${s.pendingWindow!.type}`;
+const wid = (s: GameState) => `w${s.version}:${topWindow(s)!.windowType}`;
 
 /** 座位 0 持血棘、已把座位 1 封住；座位 0 手里有一张红 +2（下一个动作用得上）。 */
-const sealedTable = (over: Partial<Board> = {}) =>
+const sealedTable = (over: BoardPatch = {}) =>
   table([[card("R", "+2"), card("R", "3")], [card("Y", "1"), card("Y", "5")], [card("Y", "2")]], {
     skills: ["diamond-2", null, null],
     revealed: [true, false, false],
@@ -29,7 +30,7 @@ const drain = (s: GameState, rng = roll(2)) => applyAction(s, { type: "activateS
 describe("当场结算的掷骰也上牌桌", () => {
   it("血棘①（场上没有强袭）：结算完，每个座位的快照里都有这一掷与被放血的人", () => {
     const r = drain(sealedTable());
-    expect(r.state.pendingDice).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     for (const seat of [0, 1, 2])
       expect(projectView(r.state, seat).dice).toMatchObject({ seat: 0, reason: "bloodthorn-drain", values: [2], target: 1 });
   });

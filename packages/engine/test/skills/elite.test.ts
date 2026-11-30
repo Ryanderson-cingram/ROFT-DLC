@@ -6,9 +6,10 @@ import { isPlayable, legalActions } from "../../src/index.ts";
 import { playCards } from "../../src/actions/play-cards.ts";
 import type { Board, GameState } from "../../src/types.ts";
 import { card, ctx, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 
 /** 牌顶红 4；座位 0 持精英并已亮出，手上有蓝 3（当作蓝 4 才打得出去）。 */
-const elite = (over: Partial<Board> = {}, state: Partial<GameState> = {}) =>
+const elite = (over: BoardPatch = {}, state: Partial<GameState> = {}) =>
   table([[card("B", "3"), card("Y", "8")], [card("Y", "1")], [card("Y", "2")]], {
     playedPile: [card("R", "4")],
     skills: ["heart-3", null, null],
@@ -17,7 +18,15 @@ const elite = (over: Partial<Board> = {}, state: Partial<GameState> = {}) =>
   }, state);
 
 const play = (s: GameState, useSkill = true, i = 0) =>
-  playCards(s, { seat: 0, cardIds: [s.board!.hands[0][i].id], useSkill }, ctx());
+  playCards(
+    s,
+    {
+      seat: 0,
+      cardIds: [s.board!.hands[0][i].id],
+      ...(useSkill ? { modifiers: ["card_value_boost" as const] } : {}),
+    },
+    ctx(),
+  );
 
 describe("精英♥3：数字牌当作大 1 点", () => {
   it("牌顶红 4，蓝 3 当作蓝 4 打出——颜色对不上正是它的用武之地", () => {
@@ -36,7 +45,7 @@ describe("精英♥3：数字牌当作大 1 点", () => {
     expect(isPlayable(card("Y", "4"), b.playedPile[0], b.activeColor)).toBe(false);
   });
 
-  it("不带 useSkill 就不生效——它是主动，不自动帮你圆牌", () => {
+  it("不带 card_value_boost 修饰就不生效——它是主动，不自动帮你圆牌", () => {
     expect(play(elite(), false).rejected).toEqual({ reason: "illegal_card" });
   });
 
@@ -97,17 +106,22 @@ describe("精英的边界", () => {
     expect(play(s).rejected).toEqual({ reason: "must_stack" });
   });
 
-  it("没有精英的人带 useSkill 也没用", () => {
+  it("没有精英的人带 card_value_boost 修饰也没用", () => {
     expect(play(elite({ skills: [null, null, null] })).rejected).toEqual({ reason: "illegal_card" });
   });
 });
 
 describe("legalActions 把精英能打的牌单列出来", () => {
-  it("蓝 3 以 useSkill 的形式出现，普通出牌里没有它", () => {
+  it("蓝 3 以 modifiers: ['card_value_boost'] 的形式出现，普通出牌里没有它", () => {
     const s = elite();
     const acts = legalActions(s, 0).filter((a) => a.type === "playCards");
-    expect(acts).toContainEqual({ type: "playCards", seat: 0, cardIds: [s.board!.hands[0][0].id], useSkill: true });
-    expect(acts.filter((a) => !("useSkill" in a && a.useSkill))).toHaveLength(0);
+    expect(acts).toContainEqual({
+      type: "playCards",
+      seat: 0,
+      cardIds: [s.board!.hands[0][0].id],
+      modifiers: ["card_value_boost"],
+    });
+    expect(acts.filter((a) => !a.modifiers?.includes("card_value_boost"))).toHaveLength(0);
   });
 
   it("没亮出时不列（V3）", () => {

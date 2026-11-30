@@ -137,6 +137,7 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "meta_rule",
+          "behavior": "card_value_boost",
           "window": "play_phase",
           "values": {
             "card_value": 1,
@@ -164,6 +165,7 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "meta_rule",
+          "behavior": "multi_play",
           "window": "play_phase",
           "targeting": "self",
           "once": "unlimited",
@@ -191,6 +193,7 @@ with doc as (select $skill_defs${
         {
           "key": "passive",
           "kind": "passive",
+          "behavior": "waive_draw_obligation",
           "window": "play_phase",
           "targeting": "self",
           "once": "unlimited",
@@ -260,6 +263,7 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "response",
+          "behavior": "dissent_bounce",
           "window": "on_punish_resolve",
           "targeting": "self",
           "once": "once",
@@ -272,11 +276,13 @@ with doc as (select $skill_defs${
         {
           "key": "2a",
           "kind": "on_play",
+          "behavior": "dissent_gain",
           "window": "after_play",
           "cost": "异",
           "values": {
             "marks": 1
           },
+          "mark": "异",
           "targeting": "self",
           "once": "unlimited",
           "stacks_with_turn_limit": false,
@@ -285,12 +291,14 @@ with doc as (select $skill_defs${
         {
           "key": "2b",
           "kind": "passive",
+          "behavior": "dissent_spend",
           "window": "on_punish_resolve",
           "cost": "异",
           "values": {
             "L2": -1,
             "marks": 1
           },
+          "mark": "异",
           "applies_to": [
             "punish"
           ],
@@ -319,6 +327,7 @@ with doc as (select $skill_defs${
         {
           "key": "on_reveal",
           "kind": "on_reveal",
+          "behavior": "specialty_color",
           "targeting": "self",
           "once": "once",
           "stacks_with_turn_limit": false,
@@ -392,6 +401,7 @@ with doc as (select $skill_defs${
         {
           "key": "passive",
           "kind": "replacement",
+          "behavior": "damnation_roll",
           "window": "on_punish_resolve",
           "values": {
             "dice": 1,
@@ -454,6 +464,7 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "on_play",
+          "behavior": "assault_dice",
           "window": "on_stack_contribute",
           "values": {
             "dice": 1
@@ -470,6 +481,7 @@ with doc as (select $skill_defs${
         {
           "key": "2",
           "kind": "response",
+          "behavior": "dice_takeover",
           "window": "on_dice_roll",
           "targeting": "global",
           "once": "unlimited",
@@ -494,6 +506,7 @@ with doc as (select $skill_defs${
         {
           "key": "passive",
           "kind": "status_grant",
+          "behavior": "seal_on_punish",
           "window": "on_punish_resolve",
           "targeting": "single",
           "once": "unlimited",
@@ -504,6 +517,7 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "active",
+          "behavior": "bloodthorn_drain",
           "window": "turn_start",
           "values": {
             "dice": 1
@@ -530,11 +544,13 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "active",
+          "behavior": "soul_harvest",
           "window": "turn_start",
           "values": {
             "draws": 3,
             "draws_partial": 1
           },
+          "mark": "魂",
           "mark_cap": {
             "魂": 6
           },
@@ -546,11 +562,13 @@ with doc as (select $skill_defs${
         {
           "key": "2",
           "kind": "active",
+          "behavior": "soul_skip",
           "window": "turn_start",
           "cost": "2 魂",
           "values": {
             "marks": 2
           },
+          "mark": "魂",
           "targeting": "self",
           "once": "unlimited",
           "stacks_with_turn_limit": true,
@@ -647,6 +665,7 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "response",
+          "behavior": "raid_interrupt",
           "window": "interrupt",
           "values": {
             "draws": 1
@@ -674,6 +693,7 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "response",
+          "behavior": "farstar_stack",
           "window": "interrupt",
           "cost": "弃 1 张 + 摸 2",
           "values": {
@@ -721,6 +741,7 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "active",
+          "behavior": "steadfast_cycle",
           "window": "turn_start",
           "cost": "弃 1 张手牌",
           "values": {
@@ -776,6 +797,7 @@ with doc as (select $skill_defs${
         {
           "key": "1a",
           "kind": "on_reveal",
+          "behavior": "alliance_pair",
           "window": "any",
           "targeting": "single",
           "once": "once",
@@ -785,6 +807,7 @@ with doc as (select $skill_defs${
         {
           "key": "1b",
           "kind": "active",
+          "behavior": "alliance_swap",
           "window": "turn_start",
           "targeting": "single",
           "once": "unlimited",
@@ -794,6 +817,7 @@ with doc as (select $skill_defs${
         {
           "key": "2",
           "kind": "passive",
+          "behavior": "alliance_draw_offer",
           "window": "after_play",
           "values": {
             "draws": 2
@@ -819,6 +843,7 @@ with doc as (select $skill_defs${
         {
           "key": "1a",
           "kind": "on_reveal",
+          "behavior": "alliance_pair",
           "window": "any",
           "targeting": "single",
           "once": "once",
@@ -828,6 +853,7 @@ with doc as (select $skill_defs${
         {
           "key": "1b",
           "kind": "active",
+          "behavior": "alliance_swap",
           "window": "turn_start",
           "targeting": "single",
           "once": "unlimited",
@@ -837,6 +863,7 @@ with doc as (select $skill_defs${
         {
           "key": "2",
           "kind": "passive",
+          "behavior": "alliance_draw_offer",
           "window": "after_play",
           "values": {
             "draws": 1,
@@ -870,6 +897,7 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "active",
+          "behavior": "eight_gates_draw",
           "window": "turn_start",
           "values": {
             "L1": 8
@@ -888,6 +916,7 @@ with doc as (select $skill_defs${
         {
           "key": "2a",
           "kind": "status_grant",
+          "behavior": "turn_end_status_grant",
           "window": "turn_end",
           "targeting": "self",
           "once": "unlimited",
@@ -1019,10 +1048,12 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "on_play",
+          "behavior": "steal_dice",
           "window": "after_play",
           "values": {
             "dice": 1
           },
+          "mark": "盗",
           "targeting": "self",
           "once": "unlimited",
           "stacks_with_turn_limit": false,
@@ -1034,11 +1065,13 @@ with doc as (select $skill_defs${
         {
           "key": "2",
           "kind": "meta_rule",
+          "behavior": "steal_swap",
           "window": "turn_start",
           "cost": "盗",
           "values": {
             "marks": 1
           },
+          "mark": "盗",
           "targeting": "self",
           "once": "unlimited",
           "stacks_with_turn_limit": false,
@@ -1047,12 +1080,14 @@ with doc as (select $skill_defs${
         {
           "key": "3",
           "kind": "meta_rule",
+          "behavior": "final_card_relax",
           "window": "play_phase",
           "cost": "3 或 5 盗",
           "values": {
             "marks": 3,
             "marks_wild": 5
           },
+          "mark": "盗",
           "targeting": "self",
           "once": "unlimited",
           "stacks_with_turn_limit": false,
@@ -1084,6 +1119,7 @@ with doc as (select $skill_defs${
         {
           "key": "1",
           "kind": "active",
+          "behavior": "bard_sing",
           "window": "turn_start",
           "targeting": "global",
           "once": "unlimited",
@@ -1156,6 +1192,7 @@ with doc as (select $skill_defs${
         {
           "key": "行进曲",
           "kind": "passive",
+          "behavior": "global_color_lock",
           "window": "play_phase",
           "targeting": "global",
           "once": "unlimited",

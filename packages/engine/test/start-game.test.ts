@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAction } from "../src/index.ts";
+import { applyAction, topWindow } from "../src/index.ts";
 import { buildDeck, shuffle } from "../src/deck.ts";
 import type { Ctx } from "../src/types.ts";
 import { ctx, lcg, lobby } from "./helpers.ts";
@@ -47,7 +47,7 @@ describe("startGame", () => {
     const r = start(3);
     expect(r.rejected).toBeUndefined();
     expect(r.state.phase).toBe("dealing");
-    expect(r.state.pendingWindow?.type).toBe("skillDraft");
+    expect(topWindow(r.state)?.windowType).toBe("skillDraft");
     expect(r.state.version).toBe(1);
     const b = r.state.board!;
     expect(b.currentSeat).toBe(0);

@@ -38,8 +38,8 @@ export const chooseOption = (b: Board, skillId: string, key: string, seat: numbe
   chosen: { ...b.chosen, [skillId]: { key, seat } },
 });
 
-/** 行进曲那条的形状：全场生效（`targeting: global`）的 `color_rule`。 */
-export const locksColorGlobally = (e: SkillEffect) => e.targeting === "global" && !!e.modifies?.includes("color_rule");
+/** 行进曲那条的显式行为：`global_color_lock`。 */
+export const locksColorGlobally = (e: SkillEffect) => e.behavior === "global_color_lock";
 
 /**
  * 全场是否有一支**已生效**的歌声在改写「变色牌能不能改色」（行进曲）。

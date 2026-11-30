@@ -1,4 +1,31 @@
+import type { StatusId, StatusInstance } from "../src/skills/primitives/status-registry.ts";
 import type { Board, Card, Color, Ctx, Face, GameState, RulePack } from "../src/types.ts";
+
+/** 测试夹具允许简写状态字符串，自动归一化为 `StatusInstance`。 */
+export type StatusInput = StatusId | StatusInstance;
+export type BoardPatch = Omit<Partial<Board>, "statuses"> & {
+  statuses?: StatusInput[][];
+  /** 测试夹具便捷字段：把对应座位上 `"封印"` 的 `bySeat` 补齐（不写入 `Board`）。 */
+  sealedBy?: (number | null)[];
+};
+
+function normalizeStatuses(
+  statuses: StatusInput[][] | undefined,
+  sealedBy: (number | null)[] | undefined,
+  seatCount: number,
+): StatusInstance[][] {
+  if (!statuses) return Array.from({ length: seatCount }, () => []);
+  return statuses.map((entries, seat) => {
+    const by = sealedBy?.[seat];
+    return entries.map((entry): StatusInstance => {
+      const inst: StatusInstance = typeof entry === "string" ? { id: entry } : { ...entry };
+      if (inst.id === "封印" && inst.bySeat === undefined && by !== undefined && by !== null) {
+        inst.bySeat = by;
+      }
+      return inst;
+    });
+  });
+}
 
 /** 确定性伪随机源，只用于测试——引擎自身永远不产生随机数（spec §5.1）。 */
 export const lcg = (seed: number) => () => {
@@ -36,8 +63,9 @@ let uid = 0;
 export const card = (color: Color | null, face: Face): Card => ({ id: `${color ?? "W"}${face}#t${uid++}`, color, face });
 
 /** 直接摆一个牌桌，跳过发牌——出牌规则的测试要控制手牌。 */
-export function table(hands: Card[][], board: Partial<Board> = {}, state: Partial<GameState> = {}): GameState {
-  const top = board.playedPile?.[0] ?? card("R", "7");
+export function table(hands: Card[][], board: BoardPatch = {}, state: Partial<GameState> = {}): GameState {
+  const { statuses, sealedBy, ...rest } = board;
+  const top = rest.playedPile?.[0] ?? card("R", "7");
   return {
     version: 10,
     phase: "turnStart",
@@ -57,9 +85,9 @@ export function table(hands: Card[][], board: Partial<Board> = {}, state: Partia
       revealed: hands.map(() => false),
       activatedThisTurn: hands.map(() => false),
       marks: hands.map(() => ({})),
-      statuses: hands.map(() => []),
+      statuses: normalizeStatuses(statuses, sealedBy, hands.length),
       drawnPlayable: null,
-      ...board,
+      ...rest,
     },
   };
 }

@@ -5,7 +5,7 @@
  * ⚠️ 这里测的是**卡面**的洗牌（打乱重分全体手牌），不是 01-U8 的「牌河洗回摸牌堆」。
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, buildDeck, legalActions, projectView } from "../../src/index.ts";
+import { applyAction, buildDeck, legalActions, projectView, topWindow } from "../../src/index.ts";
 import { card, ctx, lcg, table } from "../helpers.ts";
 import type { Card, GameState } from "../../src/types.ts";
 
@@ -32,7 +32,7 @@ describe("洗牌·选项① 合并重分（03 §6）", () => {
     });
     const before = allIds(s);
     const r = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx(lcg(7)),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "shuffle" }, ctx(lcg(7)),
     );
 
     expect(r.rejected).toBeUndefined();
@@ -43,7 +43,7 @@ describe("洗牌·选项① 合并重分（03 §6）", () => {
     expect(b.activeColor).toBe("B");
     expect(b.currentSeat).toBe(1);
     // 场上没有别人持洗牌牌 → 不开取消窗口，一次 apply 跑完
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.state.version).toBe(11);
     // 牌不增不减：打出的那张进了牌河，其余原样重分
     expect(allIds(r.state)).toEqual(before);
@@ -59,7 +59,7 @@ describe("洗牌·选项① 合并重分（03 §6）", () => {
       direction: -1,
     });
     const r = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx(lcg(3)),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "shuffle" }, ctx(lcg(3)),
     );
     expect(r.state.board!.hands.map((h) => h.length)).toEqual([2, 2, 2, 3]);
     expect(r.state.board!.currentSeat).toBe(3);
@@ -75,7 +75,7 @@ describe("洗牌·选项① 合并重分（03 §6）", () => {
       unoThisTurn: [true, false, false],
     });
     const r = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx(lcg(5)),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "shuffle" }, ctx(lcg(5)),
     );
 
     const b = r.state.board!;
@@ -96,7 +96,7 @@ describe("洗牌·选项① 合并重分（03 §6）", () => {
     // 4 人各剩 1 张，只有 A 那张是洗牌 → 池子 3 张，A 分到 0
     const s = table([[c], hand(1, "B"), hand(1, "Y"), hand(1, "G")], { playedPile: [R7], drawPile: pile() });
     const r = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "R", shuffleChoice: "shuffle" }, ctx(lcg(9)),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "R", mode: "shuffle" }, ctx(lcg(9)),
     );
 
     const b = r.state.board!;
@@ -119,7 +119,7 @@ describe("洗牌·选项① 合并重分（03 §6）", () => {
       marks: [{ 盗: 5 }, {}, {}, {}],
     });
     const r = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "R", shuffleChoice: "shuffle" }, ctx(lcg(9)),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "R", mode: "shuffle" }, ctx(lcg(9)),
     );
 
     expect(r.state.phase).toBe("finished");
@@ -140,7 +140,7 @@ describe("洗牌·选项① 合并重分（03 §6）", () => {
       marks: [{ 盗: 4 }, {}, {}, {}], // 差一枚
     });
     const r = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "R", shuffleChoice: "shuffle" }, ctx(lcg(9)),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "R", mode: "shuffle" }, ctx(lcg(9)),
     );
 
     expect(r.state.board!.winner).toBeUndefined();
@@ -153,7 +153,7 @@ describe("洗牌·选项① 合并重分（03 §6）", () => {
     const c = sh();
     const s = table([[c, ...hand(2, "R")], hand(2, "B"), hand(2, "Y")], { playedPile: [R7], drawPile: pile() });
     const r = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx(lcg(11)),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "shuffle" }, ctx(lcg(11)),
     );
 
     const ev = r.events.find((e) => e.type === "handsShuffled")!;
@@ -168,7 +168,7 @@ describe("洗牌·选项① 合并重分（03 §6）", () => {
     const mine = hand(2, "R");
     const s = table([[c, ...mine], hand(2, "B"), hand(2, "Y")], { playedPile: [R7], drawPile: pile() });
     const r = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx(lcg(11)),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "shuffle" }, ctx(lcg(11)),
     );
 
     const seat0 = r.state.board!.hands[0];
@@ -188,13 +188,13 @@ describe("洗牌·选项② 摸一弃一（裁定 洗-1）", () => {
     const keep = card("R", "1");
     const s = table([[c, keep], hand(1, "B"), hand(1, "Y")], { playedPile: [R7], drawPile: pile() });
     const opened = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "drawDiscard" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "drawDiscard" }, ctx(),
     );
 
-    expect(opened.state.pendingWindow?.type).toBe("drawDiscard");
-    expect(opened.state.pendingWindow?.actors).toEqual([0]);
+    expect(topWindow(opened.state)?.windowType).toBe("drawDiscard");
+    expect(topWindow(opened.state)?.actors).toEqual([0]);
     // 摸到的牌 id 绝不进公开的窗口（哨兵）
-    expect(opened.state.pendingWindow?.defaultChoice).toBe("drawn");
+    expect(topWindow(opened.state)?.defaultChoice).toBe("drawn");
     expect(opened.state.board!.hands[0]).toHaveLength(2); // keep + 刚摸的
 
     const windowId = `w${opened.state.version}:drawDiscard`;
@@ -208,7 +208,7 @@ describe("洗牌·选项② 摸一弃一（裁定 洗-1）", () => {
     expect(b.playedPile[0]).toEqual(c);
     expect(b.activeColor).toBe("B");
     expect(b.currentSeat).toBe(1);
-    expect(done.state.pendingWindow).toBeUndefined();
+    expect(topWindow(done.state)).toBeUndefined();
   });
 
   it("超时按哨兵弃掉刚摸的那张", () => {
@@ -216,7 +216,7 @@ describe("洗牌·选项② 摸一弃一（裁定 洗-1）", () => {
     const keep = card("R", "1");
     const s = table([[c, keep], hand(1, "B"), hand(1, "Y")], { playedPile: [R7], drawPile: pile() });
     const opened = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "drawDiscard" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "drawDiscard" }, ctx(),
     );
     const windowId = `w${opened.state.version}:drawDiscard`;
     const late = ctx(lcg(1), "2026-07-28T12:01:00.000Z");
@@ -227,14 +227,14 @@ describe("洗牌·选项② 摸一弃一（裁定 洗-1）", () => {
     // 超时弃的是**刚摸那张**，留在手上的是原来那张
     expect(b.hands[0].map((x) => x.id)).toEqual([keep.id]);
     expect(b.discardPile.map((x) => x.id)).toEqual([drawnId]);
-    expect(done.state.pendingWindow).toBeUndefined();
+    expect(topWindow(done.state)).toBeUndefined();
   });
 
   it("弃一张不在手上的牌 → not_in_hand", () => {
     const c = sh();
     const s = table([[c, card("R", "1")], hand(1, "B"), hand(1, "Y")], { playedPile: [R7], drawPile: pile() });
     const opened = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "drawDiscard" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "drawDiscard" }, ctx(),
     );
     const windowId = `w${opened.state.version}:drawDiscard`;
     expect(applyAction(opened.state, { type: "respond", seat: 0, windowId, choice: "discard", cardIds: ["nope"] }, ctx()).rejected?.reason)
@@ -245,7 +245,7 @@ describe("洗牌·选项② 摸一弃一（裁定 洗-1）", () => {
     const c = sh();
     const s = table([[c], hand(1, "B"), hand(1, "Y")], { playedPile: [R7], drawPile: pile() });
     const opened = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "drawDiscard" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "drawDiscard" }, ctx(),
     );
     const drawnId = opened.state.board!.hands[0][0].id;
     const windowId = `w${opened.state.version}:drawDiscard`;
@@ -267,11 +267,11 @@ describe("洗牌·选项② 摸一弃一（裁定 洗-1）", () => {
       reshuffles: 2,
     });
     const r = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "drawDiscard" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "drawDiscard" }, ctx(),
     );
 
     expect(r.rejected).toBeUndefined();
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.state.board!.hands[0]).toHaveLength(1);
     expect(r.state.board!.discardPile).toHaveLength(0);
   });
@@ -287,16 +287,16 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
       drawPile: pile(),
     });
     const opened = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", mode: "shuffle" }, ctx(),
     );
     return { a, c, s, opened, windowId: `w${opened.state.version}:shuffleCancel` };
   };
 
   it("窗口只开给手上有洗牌牌的其他玩家", () => {
     const { opened } = setup();
-    expect(opened.state.pendingWindow?.type).toBe("shuffleCancel");
-    expect(opened.state.pendingWindow?.actors).toEqual([2]);
-    expect(opened.state.pendingWindow?.defaultChoice).toBe("pass");
+    expect(topWindow(opened.state)?.windowType).toBe("shuffleCancel");
+    expect(topWindow(opened.state)?.actors).toEqual([2]);
+    expect(topWindow(opened.state)?.defaultChoice).toBe("pass");
     // 窗口挂着时还没重分
     expect(opened.state.board!.hands.map((h) => h.length)).toEqual([2, 4, 2, 5]);
   });
@@ -319,7 +319,7 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
     expect(b.activeFace ?? null).toBeNull();
     // 01-G5：取消者不进回合，从**取消者的下家**继续 → D
     expect(b.currentSeat).toBe(3);
-    expect(b.shufflePending).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(allIds(r.state)).toEqual(before);
     expect(r.events.some((e) => e.type === "shuffleCancelled")).toBe(true);
     expect(r.events.some((e) => e.type === "handsShuffled")).toBe(false);
@@ -338,7 +338,7 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
     const r = applyAction(
       withThird, { type: "respond", seat: 2, windowId, choice: "cancel", cardIds: [c.id], chosenColor: "Y" }, ctx(),
     );
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.state.board!.currentSeat).toBe(3);
   });
 
@@ -353,14 +353,13 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
     expect(passed.state.board!.playedPile[0]).toEqual(a);
     expect(passed.state.board!.activeColor).toBe("B"); // 打出者定的色，没被取消者改
     expect(passed.state.board!.currentSeat).toBe(1);
-    expect(passed.state.pendingWindow).toBeUndefined();
-    expect(passed.state.board!.shufflePending).toBeUndefined();
+    expect(topWindow(passed.state)).toBeUndefined();
 
     const late = ctx(lcg(4), "2026-07-28T12:01:00.000Z");
     const timedOut = applyAction(opened.state, { type: "claimTimeout", seat: 1, windowId }, late);
     expect(timedOut.state.board!.hands.map((h) => h.length)).toEqual(expected);
     expect(timedOut.state.board!.currentSeat).toBe(1);
-    expect(timedOut.state.pendingWindow).toBeUndefined();
+    expect(topWindow(timedOut.state)).toBeUndefined();
   });
 
   it("窗口挂着时 callUno / catchUno 仍可用（uno 动作不被窗口挡）", () => {
@@ -369,10 +368,10 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
     // 座位 1 只剩 1 张且没喊 → 取消窗口开着时，他能补喊、别人能抓
     const s = table([[a, ...hand(2, "R")], hand(1, "B"), [c, ...hand(1, "Y")]], { playedPile: [R7], drawPile: pile() });
     const opened = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", mode: "shuffle" }, ctx(),
     );
 
-    expect(opened.state.pendingWindow?.type).toBe("shuffleCancel");
+    expect(topWindow(opened.state)?.windowType).toBe("shuffleCancel");
     expect(legalActions(opened.state, 1)).toContainEqual({ type: "callUno", seat: 1 });
     // 座位 0 不是 actor，但抓漏喊不受窗口约束
     expect(legalActions(opened.state, 0)).toContainEqual({ type: "catchUno", seat: 0, target: 1 });
@@ -407,7 +406,7 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
     const c = sh();
     const s = table([[a], hand(2, "B"), [c, ...hand(1, "Y")]], { playedPile: [R7], drawPile: pile() });
     const opened = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", mode: "shuffle" }, ctx(),
     );
     const windowId = `w${opened.state.version}:shuffleCancel`;
     const r = applyAction(
@@ -424,7 +423,7 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
     const c = sh();
     const s = table([[a, ...hand(1, "R")], hand(2, "B"), [c]], { playedPile: [R7], drawPile: pile() });
     const opened = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", mode: "shuffle" }, ctx(),
     );
     const windowId = `w${opened.state.version}:shuffleCancel`;
     const r = applyAction(
@@ -448,12 +447,12 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
       marks: [{ 盗: 9 }, {}, {}],
     });
     const r = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", mode: "shuffle" }, ctx(),
     );
 
     expect(r.state.phase).toBe("finished");
     expect(r.state.board!.winner).toBe(0);
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.state.board!.marks[0]["盗"]).toBe(4); // 9 − 5
   });
 
@@ -469,7 +468,7 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
       marks: [{}, {}, { 盗: 5 }],
     });
     const opened = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", shuffleChoice: "shuffle" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", mode: "shuffle" }, ctx(),
     );
     const windowId = `w${opened.state.version}:shuffleCancel`;
     const r = applyAction(
@@ -486,7 +485,7 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
     const keep = card("R", "1");
     const s = table([[c, keep], hand(3, "B"), hand(3, "Y")], { playedPile: [R7], drawPile: pile() });
     const opened = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "drawDiscard" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "drawDiscard" }, ctx(),
     );
     // 打出洗牌后手上 1 张，窗口期又摸了 1 张 → 2 张：这中间点喊都是虚喊
     expect(opened.state.board!.hands[0]).toHaveLength(2);
@@ -507,7 +506,7 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
     const keep = card("R", "1");
     const s = table([[c, keep], hand(3, "B"), hand(3, "Y")], { playedPile: [R7], drawPile: pile() });
     const opened = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "drawDiscard" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "drawDiscard" }, ctx(),
     );
     const windowId = `w${opened.state.version}:drawDiscard`;
     const done = applyAction(opened.state, { type: "respond", seat: 0, windowId, choice: "discard", cardIds: [keep.id] }, ctx());
@@ -526,7 +525,7 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
     expect(
       applyAction(
         s,
-        { type: "playCards", seat: 0, cardIds: two.map((x) => x.id), shuffleChoice: "drawDiscard" },
+        { type: "playCards", seat: 0, cardIds: two.map((x) => x.id), mode: "drawDiscard" },
         ctx(),
       ).rejected?.reason,
     ).toBe("shuffle_choice_not_allowed");
@@ -536,9 +535,9 @@ describe("洗牌·选项③ 取消（裁定 洗-3，照抄劫营 01-G5）", () =
     const a = sh();
     const s = table([[a, ...hand(1, "R")], hand(2, "B"), [sh()]], { playedPile: [R7], drawPile: pile() });
     const r = applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", shuffleChoice: "drawDiscard" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [a.id], chosenColor: "B", mode: "drawDiscard" }, ctx(),
     );
-    expect(r.state.pendingWindow?.type).toBe("drawDiscard");
+    expect(topWindow(r.state)?.windowType).toBe("drawDiscard");
   });
 });
 
@@ -553,7 +552,7 @@ describe("洗牌 · 契约与牌组", () => {
       applyAction(
         s,
         // 选项③是响应，不能从 playCards 走
-        { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", shuffleChoice: "cancel" as never }, ctx(),
+        { type: "playCards", seat: 0, cardIds: [c.id], chosenColor: "B", mode: "cancel" as never }, ctx(),
       ).rejected?.reason,
     ).toBe("bad_shuffle_choice");
   });
@@ -561,7 +560,7 @@ describe("洗牌 · 契约与牌组", () => {
   it("洗牌牌同样要定色", () => {
     const c = sh();
     const s = table([[c, card("R", "1")], hand(1, "B"), hand(1, "Y")], { playedPile: [R7], drawPile: pile() });
-    expect(applyAction(s, { type: "playCards", seat: 0, cardIds: [c.id], shuffleChoice: "shuffle" }, ctx()).rejected?.reason)
+    expect(applyAction(s, { type: "playCards", seat: 0, cardIds: [c.id], mode: "shuffle" }, ctx()).rejected?.reason)
       .toBe("color_required");
   });
 
@@ -582,7 +581,7 @@ describe("洗牌③取消窗口：谁手上有洗牌牌是暗信息（2026-08-02
       drawPile: pile(),
     });
     return applyAction(
-      s, { type: "playCards", seat: 0, cardIds: [play.id], chosenColor: "R", shuffleChoice: "shuffle" }, ctx(),
+      s, { type: "playCards", seat: 0, cardIds: [play.id], chosenColor: "R", mode: "shuffle" }, ctx(),
     );
   };
 
@@ -596,11 +595,11 @@ describe("洗牌③取消窗口：谁手上有洗牌牌是暗信息（2026-08-02
   it("快照里每个人只看得到「有没有自己」，看不到还有谁能取消", () => {
     const s = opened().state;
     // 真相仍在服务端：两个人都能取消
-    expect(s.pendingWindow!.actors).toEqual([1, 2]);
+    expect(topWindow(s)!.actors).toEqual([1, 2]);
     // 投影只留自己；打出者一个名字都拿不到
-    expect(projectView(s, 1).pendingWindow!.actors).toEqual([1]);
-    expect(projectView(s, 2).pendingWindow!.actors).toEqual([2]);
-    expect(projectView(s, 0).pendingWindow!.actors).toEqual([]);
+    expect(projectView(s, 1).activeWindow!.actors).toEqual([1]);
+    expect(projectView(s, 2).activeWindow!.actors).toEqual([2]);
+    expect(projectView(s, 0).activeWindow!.actors).toEqual([]);
   });
 
   it("遮罩只管显示，不动合法性：能取消的人照样拿得到 respond", () => {

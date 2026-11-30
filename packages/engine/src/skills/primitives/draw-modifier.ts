@@ -2,9 +2,8 @@
  * 摸牌数结算层级（原语 `drawModifier`）。规格：02-methodology.md §7 的 L0–L6。
  *
  * 同一次摸牌可被多个来源修改。**任何摸牌事件按固定层级结算一次**，不做技能间 ad-hoc
- * 排序（spec §8 明令禁止）。所以这里是「每个修正声明自己的 layer，按层归约」的
- * 声明式列表，不是技能名的 if/else 链——加一个会改摸牌数的技能 = 多产出一条修正，
- * 这个文件不动。
+ * 排序（spec §8 明令禁止）。同层冲突（多条 L1 或多条 L4）按确定性优先级仲裁：
+ * `priority DESC → scope (self > global) → APNAP 行动顺位距离（从 currentSeat 起按 direction）`。
  *
  * 掷骰之类的随机在**组装修正之前**由调用方用注入的 rng 做完，落到 L1 的 `value` 上，
  * 所以本函数是纯的，没有随机源。
@@ -27,23 +26,53 @@ export type DrawEventFilter = DrawEventKind | "skill_others";
  */
 export type DrawReason = "poison" | "lastCard" | "unoPenalty";
 
+/**
+ * 技能/效果冲突优先级分级基准（02-methodology §6）：
+ * - `low (-10)`：显式延后/兜底效果（低于默认）
+ * - `normal (0)`：默认优先级（省略或 `false`）
+ * - `elevated (1)`：轻度优先（向后兼容旧布尔写法 `priority: true`）
+ * - `high (10)`：常规高优技能效果（覆盖同层/同事件普通技能）
+ * - `override (50)`：强干预/封印级高优效果（如「优先其他技能」级别）
+ * - `absolute (100)`：神格/元规则级绝对优先
+ *
+ * 与 `scripts/gen-skill-defs.ts::PRIORITY_TIERS` 双向同步（由 `skill-defs.test.ts` 守门）。
+ */
+export const PRIORITY_TIERS = {
+  low: -10,
+  normal: 0,
+  elevated: 1,
+  high: 10,
+  override: 50,
+  absolute: 100,
+} as const;
+
+export type PriorityTier = keyof typeof PRIORITY_TIERS;
+
+/** 同层冲突仲裁元数据：消费 `SkillEffect.priority` 与来源座位号。 */
+export interface DrawModifierMeta {
+  /** 冲突优先级（数值越大越优先；见 `PRIORITY_TIERS`，`true` → 1，默认 0）。 */
+  priority?: number;
+  /** 来源技能持有者座位（用于 APNAP 行动顺位决胜）。 */
+  seat?: number;
+}
+
 export type DrawModifier =
   /** L1 替换：整体改写计算（伤逝按张数掷骰）。值由调用方先算好。 */
-  | { layer: "L1"; source: string; value: number }
+  | ({ layer: "L1"; source: string; value: number; scope?: "self" | "global" } & DrawModifierMeta)
   /** L2 加减：同层全部累加。 */
-  | { layer: "L2"; source: string; delta: number }
+  | ({ layer: "L2"; source: string; delta: number } & DrawModifierMeta)
   /** L3 倍率。 */
-  | { layer: "L3"; source: string; factor: number }
+  | ({ layer: "L3"; source: string; factor: number } & DrawModifierMeta)
   /** L4 覆盖：恒定值/归零。`self` = 作用于受罚者自身，冲突时胜过 `global`。 */
-  | { layer: "L4"; source: string; scope: "self" | "global"; value: number }
+  | ({ layer: "L4"; source: string; scope: "self" | "global"; value: number } & DrawModifierMeta)
   /** L5 钳制：效果自带下限（恩惠「至少 1」）；下限不得高于 L0 基数。 */
-  | { layer: "L5"; source: string; min: number }
+  | ({ layer: "L5"; source: string; min: number } & DrawModifierMeta)
   /**
    * L6 后置程序：不改数字，只改执行方式（忍戒摸后弃、近卫交牌、染手改来源…）。
    * `values` 是这条效果**整张**数值表（02 §6）：忍戒读 `L6`（多摸上限），
    * 近卫读 `L6`（门槛）+ `give`（每段交几张）。一个数装不下第二支程序，所以带的是整张表。
    */
-  | { layer: "L6"; source: string; procedure: string; values: Readonly<Record<string, number>> };
+  | ({ layer: "L6"; source: string; procedure: string; values: Readonly<Record<string, number>> } & DrawModifierMeta);
 
 export type DrawProcedure = Extract<DrawModifier, { layer: "L6" }>;
 
@@ -81,6 +110,16 @@ export interface DrawRequest {
   reason?: DrawReason;
 }
 
+/** 同层冲突仲裁上下文（APNAP 行动顺位）。 */
+export interface DrawArbitrationContext {
+  /** 当前行动者座位（APNAP 起点，缺席时回退到 `req.seat`）。 */
+  currentSeat: number;
+  /** 行动方向（默认 `1` 顺时针）。 */
+  direction?: 1 | -1;
+  /** 玩家总数（用于环形距离取模；缺席时自动取已知最大座位号 + 1）。 */
+  seatCount?: number;
+}
+
 export interface DrawResolution {
   count: number;
   /** L6：调用方拿去改执行方式，不影响 count。 */
@@ -89,13 +128,66 @@ export interface DrawResolution {
   replacedBy?: string;
 }
 
+/** 把 `SkillEffect.priority` 归一化为数值优先级：`true` → `PRIORITY_TIERS.elevated` (1)，数字透传，`false`/缺席 → undefined。 */
+export function priorityOfEffect(e: { priority?: boolean | number | null }): number | undefined {
+  if (typeof e.priority === "number") return e.priority;
+  return e.priority === true ? PRIORITY_TIERS.elevated : undefined;
+}
+
+/** 计算 `seat` 相对 `currentSeat` 沿 `direction` 的 APNAP 顺位距离（0 = 当前行动者最先）。 */
+export function apnapDistance(
+  seat: number,
+  currentSeat: number,
+  direction: 1 | -1 = 1,
+  seatCount = Math.max(seat, currentSeat) + 1,
+): number {
+  const n = Math.max(seatCount, seat + 1, currentSeat + 1);
+  return ((((seat - currentSeat) * direction) % n) + n) % n;
+}
+
+const scopeRank = (m: { scope?: "self" | "global" }): number => (m.scope === "self" ? 1 : 0);
+
+/**
+ * 同层修正仲裁比较器（返回值 < 0 表示 `a` 胜过 `b`）：
+ * 1. `priority DESC`（高优先级优先）
+ * 2. `scope`: `self` > `global`
+ * 3. APNAP 行动顺位距离 `ASC`（从 `currentSeat` 起沿 `direction` 更近者优先；无 `seat` 者排后）
+ */
+export function compareModifiers(
+  a: { priority?: number; scope?: "self" | "global"; seat?: number },
+  b: { priority?: number; scope?: "self" | "global"; seat?: number },
+  currentSeat: number,
+  direction: 1 | -1 = 1,
+  seatCount = 0,
+): number {
+  const priorityDiff = (b.priority ?? 0) - (a.priority ?? 0);
+  if (priorityDiff !== 0) return priorityDiff;
+  const scopeDiff = scopeRank(b) - scopeRank(a);
+  if (scopeDiff !== 0) return scopeDiff;
+  const distA = a.seat === undefined ? Number.POSITIVE_INFINITY : apnapDistance(a.seat, currentSeat, direction, seatCount);
+  const distB = b.seat === undefined ? Number.POSITIVE_INFINITY : apnapDistance(b.seat, currentSeat, direction, seatCount);
+  return distA - distB;
+}
+
 const pick = <L extends DrawModifier["layer"]>(mods: readonly DrawModifier[], layer: L) =>
   mods.filter((m): m is Extract<DrawModifier, { layer: L }> => m.layer === layer);
 
-export function resolveDrawCount(req: DrawRequest, mods: readonly DrawModifier[] = []): DrawResolution {
-  // ponytail: 同层多条 L1 / 多条同 scope 的 L4 谁胜，§7 没写；这里按输入顺序取第一条，
-  // 结果确定但不是裁定。等规则库定了再改这两行。
-  const [replacement] = pick(mods, "L1");
+export function resolveDrawCount(
+  req: DrawRequest,
+  mods: readonly DrawModifier[] = [],
+  arbitration?: DrawArbitrationContext,
+): DrawResolution {
+  const currentSeat = arbitration?.currentSeat ?? req.seat;
+  const direction = arbitration?.direction ?? 1;
+  const maxSeat = mods.reduce((m, x) => (x.seat !== undefined ? Math.max(m, x.seat) : m), Math.max(req.seat, currentSeat));
+  const seatCount = arbitration?.seatCount ?? maxSeat + 1;
+  const sortLayer = <T extends { priority?: number; scope?: "self" | "global"; seat?: number }>(items: T[]): T[] =>
+    items.length <= 1
+      ? items
+      : items.slice().sort((a, b) => compareModifiers(a, b, currentSeat, direction, seatCount));
+
+  // L1 替换：冲突时按 priority DESC → scope (self > global) → APNAP 顺位决胜
+  const [replacement] = sortLayer(pick(mods, "L1"));
   let v: number;
 
   if (replacement) {
@@ -106,9 +198,8 @@ export function resolveDrawCount(req: DrawRequest, mods: readonly DrawModifier[]
     v = req.base + pick(mods, "L2").reduce((sum, m) => sum + m.delta, 0);
     // L3 倍率
     v = pick(mods, "L3").reduce((x, m) => x * m.factor, v);
-    // L4 覆盖：作用于受罚者自身的覆盖 > 全局覆盖
-    const l4 = pick(mods, "L4");
-    const override = l4.find((m) => m.scope === "self") ?? l4[0];
+    // L4 覆盖：按 priority DESC → scope (self > global) → APNAP 顺位决胜
+    const [override] = sortLayer(pick(mods, "L4"));
     if (override) v = override.value;
   }
 
@@ -117,5 +208,9 @@ export function resolveDrawCount(req: DrawRequest, mods: readonly DrawModifier[]
   // 强袭掷 0 时惩罚基数就是 0，亮着恩惠的人不该反而摸 1 张（基数 ≤ 下限时不抬）。
   const count = Math.max(0, ...pick(mods, "L5").map((m) => Math.min(m.min, req.base)), v);
 
-  return { count, procedures: pick(mods, "L6"), ...(replacement && { replacedBy: replacement.source }) };
+  return {
+    count,
+    procedures: sortLayer(pick(mods, "L6")),
+    ...(replacement && { replacedBy: replacement.source }),
+  };
 }

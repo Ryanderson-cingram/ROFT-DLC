@@ -1,0 +1,132 @@
+"use client";
+
+import type { SnapshotPlayer } from "@roft/engine";
+import { hasPlayerStatus, skillById } from "@roft/client-core";
+import { SEAT_AVATAR_GRADIENTS, skillArtBackgroundStyle, SUIT_TOKENS } from "@roft/design-tokens";
+import type { StatusBadgeItem } from "./NakedSkillPopup";
+
+export type SeatPlacement = "north" | "nw" | "ne" | "west" | "east";
+
+export function extractPlayerStatuses(player: SnapshotPlayer, nameOf?: (seat: number) => string): StatusBadgeItem[] {
+  const out: StatusBadgeItem[] = [];
+  for (const st of player.statuses) {
+    if (st.id === "封印") {
+      const by = st.bySeat !== undefined && nameOf ? `(${nameOf(st.bySeat)})` : "";
+      out.push({ kind: "seal", text: `⛓ 封印${by}` });
+    } else if (st.id === "五彩") {
+      out.push({ kind: "rainbow", text: "五彩" });
+    } else {
+      out.push({ kind: "mark", text: st.id });
+    }
+  }
+  for (const [k, v] of Object.entries(player.marks)) {
+    if (v > 0) out.push({ kind: "mark", text: `${k} ${v}` });
+  }
+  return out;
+}
+
+export interface OpponentPlateProps {
+  player: SnapshotPlayer;
+  name: string;
+  placement: SeatPlacement;
+  isActing: boolean;
+  isDimmed: boolean;
+  canCatchUno: boolean;
+  onInspect: () => void;
+  onCatchUno: () => void;
+}
+
+/**
+ * 对手一体名牌框：
+ * - 头像 + 名字 + 技能收在一个整体铭牌内，点击直接裸弹技能卡；
+ * - 铭牌外侧紧贴 魂/盗/异/封印/五彩 实时徽章；
+ * - 漏喊 UNO 时，右侧弹出大号红金立体圆形「抓」按钮（与 UNO! 同款）。
+ */
+export function OpponentPlate({
+  player,
+  name,
+  placement,
+  isActing,
+  isDimmed,
+  canCatchUno,
+  onInspect,
+  onCatchUno,
+}: OpponentPlateProps) {
+  const skill = player.revealed && player.skillId ? skillById(player.skillId) : undefined;
+  const avatarStyle =
+    player.revealed && player.skillId ? skillArtBackgroundStyle(player.skillId, "avatar") : null;
+  const sealed = hasPlayerStatus(player, "封印");
+  const statuses = extractPlayerStatuses(player);
+  const unoAlert = player.handCount === 1;
+
+  return (
+    <div
+      className={`opp opp--${placement}${isActing ? " is-acting" : ""}${isDimmed ? " is-dimmed" : ""}`}
+      data-seat={player.seat}
+    >
+      <div style={{ position: "relative" }}>
+        <button
+          type="button"
+          className={`player-plate${sealed ? " is-sealed" : ""}`}
+          onClick={onInspect}
+          aria-label={`查看 ${name} 的技能与状态`}
+        >
+          <span className="plate-avatar">
+            <span className="turn-ring" aria-hidden="true" />
+            <span
+              className="avatar"
+              style={
+                avatarStyle ?? {
+                  background: SEAT_AVATAR_GRADIENTS[player.seat % SEAT_AVATAR_GRADIENTS.length],
+                }
+              }
+            >
+              {!avatarStyle ? name.slice(0, 1) : null}
+            </span>
+            <span
+              className={unoAlert ? "plate-count plate-count--uno" : "plate-count"}
+              aria-label={`剩余 ${player.handCount} 张牌`}
+            >
+              {player.handCount}
+            </span>
+          </span>
+
+          <span className="plate-info">
+            <span className="plate-name">{name}</span>
+            {skill ? (
+              <span className="plate-skill">
+                <i style={{ color: SUIT_TOKENS[skill.suit].bright, fontStyle: "normal" }}>
+                  {skill.sigil}
+                </i>
+                {skill.name}
+              </span>
+            ) : (
+              <span className="plate-skill plate-skill--hidden">未亮技能</span>
+            )}
+          </span>
+        </button>
+
+        {canCatchUno ? (
+          <button
+            type="button"
+            className="action-orb-red catch-orb"
+            onClick={onCatchUno}
+            aria-label={`抓 ${name} 漏喊 UNO`}
+          >
+            抓
+          </button>
+        ) : null}
+      </div>
+
+      {statuses.length > 0 ? (
+        <div className="opp-status-row">
+          {statuses.map((st, idx) => (
+            <span key={`${st.kind}-${idx}`} className={`status-pill status-pill--${st.kind}`}>
+              {st.text}
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}

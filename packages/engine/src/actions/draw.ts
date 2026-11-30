@@ -1,8 +1,11 @@
+import { DEFAULT_ENGINE_CONFIG, resolveConfig } from "../config.ts";
 import { shuffle } from "../deck.ts";
-import { commit, MAX_RESHUFFLES, passTurn, playableFor, reject } from "../legal.ts";
+import { commit, passTurn, playableFor, reject } from "../legal.ts";
+import { topWindow } from "../runtime/stack.ts";
 import { drawModifiersFor } from "../skills/draw-passives.ts";
 import { mustDrawWhenStuck } from "../skills/gift.ts";
 import { resolveDrawCount } from "../skills/primitives/draw-modifier.ts";
+import type { EngineConfig } from "../config.ts";
 import type { DrawModifier, DrawRequest, DrawResolution } from "../skills/primitives/draw-modifier.ts";
 import type { ApplyResult, Board, Card, Ctx, EngineEvent, GameState } from "../types.ts";
 
@@ -14,9 +17,9 @@ import type { ApplyResult, Board, Card, Ctx, EngineEvent, GameState } from "../t
  * 场上有谁在改这个数不是它该知道的事。`mods` 参数留给调用方**当场算出来**的修正
  * （掷骰之类），它与采集到的合并后一起进 reducer。
  *
- * 摸空时把出牌堆（除牌顶）与弃牌堆一并洗回摸牌堆（06-Q55 三堆模型），**整局最多洗 2 次**
+ * 摸空时把出牌堆（除牌顶）与弃牌堆一并洗回摸牌堆（06-Q55 三堆模型），**整局最多洗 `cfg.deck.maxReshuffles` 次**
  * （01-U8）；洗满或洗回后仍不够就摸到几张算几张——所以 `drawn.length` 可能小于
- * `resolution.count`。洗满之后摸牌堆再见底即平局，那一步由 `index.ts::settleStalemate` 判。
+ * `resolution.count`。洗满之后摸牌堆再见底即平局，那一步由 `index.ts::settleEnd` 判。
  * 随机源只来自注入的 `rng`。
  */
 export function drawCards(
@@ -24,8 +27,13 @@ export function drawCards(
   req: DrawRequest,
   rng: () => number,
   mods: readonly DrawModifier[] = [],
+  cfg: EngineConfig = DEFAULT_ENGINE_CONFIG,
 ): { board: Board; drawn: Card[]; reshuffledOrder: string[] | null; resolution: DrawResolution } {
-  const resolution = resolveDrawCount(req, [...drawModifiersFor(b, req), ...mods]);
+  const resolution = resolveDrawCount(
+    req,
+    [...drawModifiersFor(b, req), ...mods],
+    { currentSeat: b.currentSeat, direction: b.direction, seatCount: b.hands.length },
+  );
   let drawPile = b.drawPile.slice();
   let playedPile = b.playedPile;
   let discardPile = b.discardPile;
@@ -34,8 +42,8 @@ export function drawCards(
   let reshuffledOrder: string[] | null = null;
   for (let i = 0; i < resolution.count; i++) {
     if (drawPile.length === 0) {
-      // U8：洗满 2 次就不再洗了，摸到几张算几张——平局的判定在 applyAction 的出口
-      if (reshuffles >= MAX_RESHUFFLES) break;
+      // U8：洗满上限次数就不再洗了，摸到几张算几张——平局的判定在 applyAction 的出口
+      if (reshuffles >= cfg.deck.maxReshuffles) break;
       const back = [...playedPile.slice(1), ...discardPile];
       if (back.length === 0) break;
       drawPile = shuffle(back, rng);
@@ -83,7 +91,7 @@ export const giveTo = (b: Board, seat: number, cards: Card[]): Board["hands"] =>
 export function drawCard(state: GameState, seat: number, ctx: Ctx): ApplyResult {
   const b = state.board;
   if (!b) return reject(state, "not_started");
-  if (state.pendingWindow) return reject(state, "pending_window");
+  if (topWindow(state)) return reject(state, "pending_window");
   if (state.phase !== "turnStart" && state.phase !== "play") return reject(state, "wrong_phase");
   if (seat !== b.currentSeat) return reject(state, "not_your_turn");
   // P3：选了叠就得叠，不能改成摸牌
@@ -91,7 +99,8 @@ export function drawCard(state: GameState, seat: number, ctx: Ctx): ApplyResult 
   if (b.drawnPlayable) return reject(state, "already_drawn");
 
   // U1 是规则摸牌，不是惩罚（01-P1）
-  const { board, drawn, reshuffledOrder } = drawCards(b, { kind: "rule", base: 1, seat }, ctx.rng);
+  const cfg = resolveConfig(state.config);
+  const { board, drawn, reshuffledOrder } = drawCards(b, { kind: "rule", base: 1, seat }, ctx.rng, [], cfg);
   const withCard: Board = { ...board, hands: giveTo(board, seat, drawn) };
   const events = drawEvents(seat, drawn, reshuffledOrder);
 
@@ -109,10 +118,11 @@ export function drawCard(state: GameState, seat: number, ctx: Ctx): ApplyResult 
  * 唯一的例外是神授♥5（01-S17：无牌可出时可以不摸直接结束），判据走 `mustDrawWhenStuck`，
  * 与 `legalActions` 给不给这条动作是同一个出处。
  */
-export function endTurn(state: GameState, seat: number, ctx: Ctx): ApplyResult {
+export function endTurn(state: GameState, seat: number, _ctx: Ctx): ApplyResult {
   const b = state.board;
   if (!b) return reject(state, "not_started");
-  if (state.pendingWindow) return reject(state, "pending_window");
+  if (topWindow(state)) return reject(state, "pending_window");
+  if (state.phase !== "turnStart" && state.phase !== "play") return reject(state, "wrong_phase");
   if (seat !== b.currentSeat) return reject(state, "not_your_turn");
   // P3：选了叠就得叠，不能改成空过（同 drawCard 那一条）
   if (b.punish) return reject(state, "must_stack");

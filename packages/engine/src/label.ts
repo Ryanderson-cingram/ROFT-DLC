@@ -55,3 +55,15 @@ export const CHOICE_LABEL: Record<string, string> = {
   give: "交牌给链首",
   keep: "不交牌",
 };
+
+const ACCEPT_DISCARD_RE = /^accept:(\d+)$/;
+
+/**
+ * 窗口选项 `choice` 的人话（含参数化选项如异议♥8②的 `accept:N`）。
+ * 查不到就把 choice 原样返回，总比空按钮强。
+ */
+export function choiceLabel(choice: string): string {
+  const m = ACCEPT_DISCARD_RE.exec(choice);
+  if (m) return `吃下（弃 ${m[1]} 个异，少摸 ${m[1]} 张）`;
+  return CHOICE_LABEL[choice] ?? choice;
+}

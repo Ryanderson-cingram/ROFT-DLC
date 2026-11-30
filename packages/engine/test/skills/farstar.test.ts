@@ -2,11 +2,12 @@
 // 规则：01-P7（视为打出 = 合法叠链接法，摸 2 是代价不计惩罚）、04 ♦J（视为的 +4 用所弃 +2 的颜色）、
 // 06-Q34（不占主动）、06-Q54（付不起不能发动）、06-Q55（代价牌进弃牌堆）、06-Q56（initiator）。
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions, projectView } from "../../src/index.ts";
+import { applyAction, legalActions, projectView, topWindow } from "../../src/index.ts";
 import { settleFarstar } from "../../src/actions/punish.ts";
 import { windowIdOf } from "../../src/legal.ts";
 import { skills } from "../../src/skills/registry.ts";
 import { card, ctx, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 import type { Board, Card, Color, GameState } from "../../src/types.ts";
 
 const R7 = card("R", "7");
@@ -17,7 +18,7 @@ function opened(o: {
   lead: Card;
   hand1: Card[];
   hand2?: Card[];
-  over?: Partial<Board>;
+  over?: BoardPatch;
   chosenColor?: Color;
 }): GameState {
   const s = table([[o.lead, card("R", "1")], o.hand1, o.hand2 ?? [card("Y", "2"), card("Y", "4")]], {
@@ -53,7 +54,7 @@ describe("远星：尾段是 +2（弃同色停/转）", () => {
       segments: [{ seat: 0, face: "+2", draw: 2, color: "R" }, { seat: 1, face: "+2", draw: 2, color: "R" }],
       total: 4,
     });
-    expect(r.state.pendingWindow!.actors).toEqual([2]);
+    expect(topWindow(r.state)!.actors).toEqual([2]);
     expect(r.state.board!.activeColor).toBe("R");
   });
 
@@ -251,5 +252,29 @@ describe("远星不是「发动」", () => {
     // U5：功能牌打空手牌不算赢，照旧摸 1 张
     expect(r.state.board!.winner).toBeUndefined();
     expect(r.state.board!.hands[0]).toHaveLength(1);
+  });
+
+  it("数据驱动 discard >= 2 时拒绝重复 cardIds，防止刷牌进弃牌堆", () => {
+    const skip = card("R", "skip");
+    const rev = card("R", "rev");
+    const s = opened({ lead: card("R", "+2"), hand1: [skip, rev, card("Y", "3")] });
+    const baseDef = skills.byId.get("diamond-j")!;
+    const discard2Def = {
+      ...baseDef,
+      effects: baseDef.effects!.map((e) =>
+        e.behavior === "farstar_stack" ? { ...e, values: { ...e.values, discard: 2 } } : e,
+      ),
+    };
+    const customData = { byId: new Map([["diamond-j", discard2Def]]) };
+
+    const dup = settleFarstar(s, 1, [skip.id, skip.id], ctx(), customData);
+    expect(dup.rejected?.reason).toBe("cost_unpayable");
+    expect(dup.state).toBe(s);
+    expect(dup.state.board!.discardPile).toEqual([]);
+
+    // 合法的 2 张不同代价牌仍可正常结算
+    const ok = settleFarstar(s, 1, [skip.id, rev.id], ctx(), customData);
+    expect(ok.rejected).toBeUndefined();
+    expect(ok.state.board!.discardPile.map((c) => c.id)).toEqual([skip.id, rev.id]);
   });
 });

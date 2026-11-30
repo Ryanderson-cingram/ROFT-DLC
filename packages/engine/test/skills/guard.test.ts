@@ -13,8 +13,9 @@
  * 5. 只公开**张数**：交出去的牌进了链首的手，内容只有他们两个知道
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions, projectView } from "../../src/index.ts";
+import { applyAction, legalActions, projectView, topWindow, topWindowOf } from "../../src/index.ts";
 import { card, ctx, lcg, NOW, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 import type { Board, GameState, PunishChain } from "../../src/types.ts";
 
 const R7 = card("R", "7");
@@ -30,7 +31,7 @@ const chainOf = (n: number, draw = 2, initiator = 0): PunishChain => ({
 });
 
 /** 座位 1 面前挂着惩罚窗口等他吃；链首是座位 0。 */
-function opened(over: Partial<Board> = {}, skills: (string | null)[] = [null, "heart-6", null]): GameState {
+function opened(over: BoardPatch = {}, skills: (string | null)[] = [null, "heart-6", null]): GameState {
   const s = table([[card("R", "3")], HAND1(), [card("Y", "2"), card("B", "4")]], {
     playedPile: [R7],
     drawPile: filler(40),
@@ -43,9 +44,16 @@ function opened(over: Partial<Board> = {}, skills: (string | null)[] = [null, "h
   return {
     ...s,
     phase: "play",
-    pendingWindow: {
-      type: "punishStack", actors: [1], deadline: "2026-07-28T12:00:30.000Z", defaultChoice: "accept", resume: "play",
-    },
+    resolutionStack: [{
+      kind: "window",
+      windowType: "punishStack",
+      actors: [1],
+      deadline: "2026-07-28T12:00:30.000Z",
+      defaultChoice: "accept",
+      resume: "play",
+      publicContext: { total: s.board!.punish!.total },
+      privateContext: {},
+    }],
   };
 }
 
@@ -61,14 +69,12 @@ describe("近卫♥6：吃完 ≥4 的惩罚之后，可以交牌给链首", () 
     const r = eat(opened()); // 链上 2 段、贡献 4
     expect(r.rejected).toBeUndefined();
     expect(r.state.board!.hands[1]).toHaveLength(3 + 4); // 惩罚照常摸满，L6 不改数字
-    expect(r.state.pendingWindow?.type).toBe("handOver");
-    expect(r.state.pendingWindow?.actors).toEqual([1]);
-    // 每张 +2/+4 交 1 张 → 2 段就是最多 2 张；交给链首（座位 0）
-    expect(r.state.board!.handOver).toEqual({ seat: 1, target: 0, max: 2 });
+    expect(topWindow(r.state)?.windowType).toBe("handOver");
+    expect(topWindow(r.state)?.actors).toEqual([1]);
+    expect(topWindowOf(r.state, "handOver")?.publicContext).toEqual({ seat: 1, target: 0, max: 2 });
     expect(r.state.board!.currentSeat).toBe(0);
-    // 里面没有暗信息，原样投给所有人
     for (const viewer of [0, 1, 2])
-      expect(projectView(r.state, viewer).handOver).toEqual({ seat: 1, target: 0, max: 2 });
+      expect(projectView(r.state, viewer).activeWindow?.context).toEqual({ seat: 1, target: 0, max: 2 });
   });
 
   it("交 2 张 → 牌真的进了链首手里，回合随即交出去", () => {
@@ -85,7 +91,7 @@ describe("近卫♥6：吃完 ≥4 的惩罚之后，可以交牌给链首", () 
     expect(done.state.board!.discardPile).toEqual([]);
     expect(done.state.board!.currentSeat).toBe(2);
     expect(done.state.phase).toBe("turnStart");
-    expect(done.state.board!.handOver).toBeUndefined();
+    expect(topWindow(done.state)).toBeUndefined();
   });
 
   it("公开的只有张数：事件里没有牌，别人的快照里也搜不到那几张", () => {
@@ -148,9 +154,10 @@ describe("近卫：门槛与上限都从定义读（04 ♥6 的 values）", () =
     { segs: 3, total: 6, open: true, max: 3 },
   ])("链上 $segs 段（贡献 $total）→ 开窗口 = $open", ({ segs, open, max }) => {
     const r = eat(opened({ punish: chainOf(segs) }));
-    expect(r.state.board!.handOver !== undefined).toBe(open);
-    if (open) expect(r.state.board!.handOver!.max).toBe(max);
-    if (!open) expect(r.state.board!.currentSeat).toBe(2); // 不开窗口就直接交回合
+    const hw = topWindowOf(r.state, "handOver");
+    expect(hw !== undefined).toBe(open);
+    if (open) expect(hw!.publicContext.max).toBe(max);
+    if (!open) expect(r.state.board!.currentSeat).toBe(2);
   });
 
   it("单张 +4 也够门槛（4 = 一段贡献 4）：最多交 1 张", () => {
@@ -159,19 +166,18 @@ describe("近卫：门槛与上限都从定义读（04 ♥6 的 values）", () =
       segments: [{ seat: 0, face: "+4", draw: 4, color: null }],
       total: 4,
     };
-    expect(eat(opened({ punish: chain })).state.board!.handOver).toEqual({ seat: 1, target: 0, max: 1 });
+    expect(topWindowOf(eat(opened({ punish: chain })).state, "handOver")?.publicContext).toEqual({ seat: 1, target: 0, max: 1 });
   });
 
   it("上限还受手牌数限制：手上只剩 1 张就最多交 1 张", () => {
     const r = eat(opened({ hands: [[card("R", "3")], [card("Y", "1")], [card("Y", "2")]], drawPile: [] }));
-    // 牌堆空 → 惩罚一张都没摸到，手上还是那 1 张
     expect(r.state.board!.hands[1]).toHaveLength(1);
-    expect(r.state.board!.handOver!.max).toBe(1);
+    expect(topWindowOf(r.state, "handOver")!.publicContext.max).toBe(1);
   });
 
   it("手上一张都没有 → 不开窗口", () => {
     const r = eat(opened({ hands: [[card("R", "3")], [], [card("Y", "2")]], drawPile: [] }));
-    expect(r.state.board!.handOver).toBeUndefined();
+    expect(topWindowOf(r.state, "handOver")).toBeUndefined();
     expect(r.state.board!.currentSeat).toBe(2);
   });
 });
@@ -179,20 +185,20 @@ describe("近卫：门槛与上限都从定义读（04 ♥6 的 values）", () =
 describe("近卫：什么时候**不**触发", () => {
   it("链首就是自己（链绕回来了）→ 不成立，同 P8「不封自己」的口径", () => {
     const r = eat(opened({ punish: chainOf(2, 2, 1) }));
-    expect(r.state.board!.handOver).toBeUndefined();
+    expect(topWindowOf(r.state, "handOver")).toBeUndefined();
     expect(r.state.board!.currentSeat).toBe(2);
   });
 
   it("未亮出 → 不生效（V3）", () => {
-    expect(eat(opened({ revealed: [false, false, false] })).state.board!.handOver).toBeUndefined();
+    expect(topWindowOf(eat(opened({ revealed: [false, false, false] })).state, "handOver")).toBeUndefined();
   });
 
   it("被封印 → 不生效（P9 封印含被动）", () => {
-    expect(eat(opened({ statuses: [[], ["封印"], []] })).state.board!.handOver).toBeUndefined();
+    expect(topWindowOf(eat(opened({ statuses: [[], ["封印"], []] })).state, "handOver")).toBeUndefined();
   });
 
   it("是别人在受罚 → 不触发（targeting: self）", () => {
-    expect(eat(opened({}, [null, null, "heart-6"])).state.board!.handOver).toBeUndefined();
+    expect(topWindowOf(eat(opened({}, [null, null, "heart-6"])).state, "handOver")).toBeUndefined();
   });
 
   it("L6 不改摸牌数：带近卫与不带近卫，摸到的张数一模一样", () => {

@@ -28,9 +28,11 @@
 |---|---|
 | `key` | `1` / `2` / `passive` / `on_reveal` |
 | `kind` | 见 §2 效果类型 |
+| `behavior` | 显式行为标识（见 §6 白名单），用于区分非通用数据原语的具体行为语义（纯 L2–L6 摸牌修正、纯免疫可省略） |
 | `window` | 见 §3 时机窗口 |
 | `cost` | 弃牌/标记/一次性等，**自然语言，给人读**；机器要的数字见 `values` |
 | `values` | 本效果的**数值**（唯一机读落点）：改摸牌数按层给 `{ L2: -2, L5: 1 }`；代价与效果自带的张数给 `{ discard: 1, draws: 1, marks: 2 }` |
+| `mark` | 本效果获得或消耗的标记名（[03 §5](./03-glossary.md)，如 `魂` / `盗` / `异`）；与 `mark_cap` 解耦，无上限标记也可声明 |
 | `applies_to` | 摸牌修正只作用于哪类摸牌事件：`punish` / `skill` / `skill_others` / `rule`；缺席 = 一切摸牌。`skill_others` = **他人**技能造成的（06-Q56 给恩惠♥1 定的那条口径），`skill` 则不分你我 |
 | `targeting` | `self` / `single` / `all_others` / `global` |
 | `once` | 一次性 / 每名玩家限一次 / 玩家人数次 / 无限 |
@@ -121,7 +123,7 @@ Q&A：只能指定一名玩家的技能为**单体技能**。
 
 **位置**：★ / 神条目放在该条目要点之后；花色技能放在该花色表格后的「结构化标注」小节。围栏块靠块内的 `id` 与条目配对，位置只影响可读性。
 
-**字段**：只用 §1 的字段名，逐字沿用。技能级 `id`（必填）/ `category` / `reveal_window` / `force_reveal_ok` / `force_activate_ok` / `sealable` / `upgrade_to` / `pairs_with` / `reveal_when` / `notes` / `effects[]`；子效果级 `key` / `kind` / `window` / `cost` / `values` / `mark_cap` / `applies_to` / `targeting` / `once` / `stacks_with_turn_limit` / `suppression_exempt` / `priority` / `option_of` / `after_used` / `modifies` / `procedure` / `grants` / `immune` / `duration` / `layer`。**一个技能的每条子效果都要有自己的 `key`**（`1` / `2` / `3` / `passive` / `on_reveal`，与 04 散文里的 ①②③ 对应）。
+**字段**：只用 §1 的字段名，逐字沿用。技能级 `id`（必填）/ `category` / `reveal_window` / `force_reveal_ok` / `force_activate_ok` / `sealable` / `upgrade_to` / `pairs_with` / `reveal_when` / `notes` / `effects[]`；子效果级 `key` / `kind` / `behavior` / `window` / `cost` / `values` / `mark` / `mark_cap` / `applies_to` / `targeting` / `once` / `stacks_with_turn_limit` / `suppression_exempt` / `priority` / `option_of` / `after_used` / `modifies` / `procedure` / `grants` / `immune` / `duration` / `layer`。**一个技能的每条子效果都要有自己的 `key`**（`1` / `2` / `3` / `passive` / `on_reveal`，与 04 散文里的 ①②③ 对应）。
 
 **完整度**：只有当条目的**全部**子效果都标注完时才写 `structured: true`。
 
@@ -136,11 +138,14 @@ Q&A：只能指定一名玩家的技能为**单体技能**。
 | `once` | `once` / `once_per_player` / `per_player_count` / `unlimited` | 一次性 / 每名玩家限一次 / 玩家人数次 / 无限 |
 | `targeting` | `self` / `single` / `all_others` / `global` | 见 §4 |
 | `modifies` | `draw_count` / `draw_procedure` / `draw_obligation` / `punish_amount` / `card_value` / `color_rule` / `play_legality` / `play_count` / `turn_flow` / `dice` | 「改摸数、改惩罚、改颜色规则等标签」。`punish_amount` 改的是**喂给 L0 的那个数**（专精♥9 逐段免摸），不进 §7 的层级。`play_legality` 与 `play_count` 的分工见下方约定 |
-| `values` | 行内映射 `{ 键: 数字 }`，键取自：§7 的层名 `L0`–`L6`，或 `discard` / `draws` / `draws_partial` / `draws_combo` / `give` / `marks` / `marks_wild` / `dice` / `card_value` / `max` | 数值槽 |
+| `values` | 行内映射 `{ 键: 数字 }`，键取自：§7 的层名 `L0`–`L6`，或 `discard` / `draws` / `draws_partial` / `draws_combo` / `give` / `marks` / `marks_wild` / `dice` / `dice_plus4` / `card_value` / `max` | 数值槽 |
 | `procedure` | `draw_then_discard`（忍戒♠J：多摸再弃等量）/ `hand_over`（近卫♥6：交手牌给链首）。新增一支要先加到这里 | L6 后置程序的名字 |
 | `grants` | 行内数组，取自 [03 §4](./03-glossary.md) 的状态表：`五彩` / `心盲` / `恋战` / `领域` / `同命` / `封印` | 赋予的状态 |
 | `immune` | 同上那张表 | 免疫的状态 |
+| `behavior` | 白名单枚举（见 `SkillBehavior`：`card_value_boost` / `multi_play` / `waive_draw_obligation` / `dissent_bounce` / `dissent_gain` / `dissent_spend` / `specialty_color` / `damnation_roll` / `assault_dice` / `dice_takeover` / `seal_on_punish` / `bloodthorn_drain` / `soul_harvest` / `soul_skip` / `raid_interrupt` / `farstar_stack` / `steadfast_cycle` / `alliance_pair` / `alliance_swap` / `alliance_draw_offer` / `eight_gates_draw` / `turn_end_status_grant` / `steal_dice` / `steal_swap` / `final_card_relax` / `bard_sing` / `global_color_lock`） | 显式行为语义标识 |
+| `mark` | 非空字符串，取自 [03 §5](./03-glossary.md) 的标记名（开放集合，如 `魂` / `盗` / `异`） | 获得或消耗的标记名 |
 | `mark_cap` | 行内映射 `{ 标记名: 上限 }`，键是 [03 §5](./03-glossary.md) 的标记名（中文，如 `{ 魂: 6 }`） | 标记上限 |
+| `priority` | 安全整数（如 `-10` / `0` / `10` / `50` / `100`）、命名分级（`low` = -10 / `normal` = 0 / `elevated` = 1 / `high` = 10 / `override` = 50 / `absolute` = 100）或兼容布尔值 `true`（= 1）/ `false`（= 0）；省略 = 0 | 冲突优先级 |
 | `applies_to` | `punish` / `skill` / `skill_others` / `rule`（行内数组） | 摸牌事件类型 |
 | `option_of` | 另一条子效果的 `key`（必须是同一技能里 `kind: active` 的那条） | 选项分支 |
 | `after_used` | 另一条子效果的 `key`（必须是同一技能里 `once: once` 的那条） | 发动过才生效 |
@@ -184,11 +189,19 @@ Q&A：只能指定一名玩家的技能为**单体技能**。
   「发动过」读的是那本整局一次的账（`Board.usedOnce`），只有 `once: once` 会记账；指向别的，本条永远不生效，生成器直接拒。
   它与 `option_of` 是同一类闸门——「本条依赖同技能的另一条」——所以引擎在同一处判（`skills/live.ts`），
   不另起一套；亮出（V3）与封印（P9）照旧先判。
-  **适用范围**：只给「在生效才起作用」的被动类子效果（被动、赋状态、改摸牌数…）用；**不能标在 `kind: active` 上**
-  （发动的路径不经 `liveDef`，生成器直接拒）。`actions/` 下几条按形状认的响应（劫营、远星、强袭接管…）目前也不经 `liveDef`，
-  要给它们标之前先把那一处换成 `liveDef`。
+  **适用范围**：只给「在生效才起作用」的被动类子效果（被动、赋状态、改摸牌数、触发响应…）用；**不能标在 `kind: active` 上**
+  （主动发动由 `liveDef(..., { mode: "active" })` + `canPayEffectCost` 控制，生成器直接拒）。
   `usedOnce` 按**座位**记账：技能会换座位的机制（万变、S18c 重获）实现时，必须同时清掉该座位的记录，
   否则前一个技能的 `1` 会满足新技能的 `after_used: 1`
+- **`priority` 冲突优先级分级制度**：同一摸牌层级（L1/L4/L6）或同一触发事件多方响应冲突时，引擎统一按
+  **`priority DESC → scope（self > global）→ APNAP 行动顺位`** 确定性仲裁。
+  为避免后续技能临时发明魔术数字，围栏块统一采用 6 级命名基准（生成器自动归一化为整数写入 `skill-defs.json`，也支持写任意安全整数作同档微调，并向后兼容旧布尔写法 `true` = 1）：
+  - `low` (`-10`)：显式延后/兜底效果
+  - `normal` (`0`)：默认优先级（省略或 `false`）
+  - `elevated` (`1`)：轻度优先（兼容旧 `priority: true`）
+  - `high` (`10`)：常规高优技能效果
+  - `override` (`50`)：强干预/封印级高优效果（如「优先其他技能」级别）
+  - `absolute` (`100`)：神格/元规则级绝对优先
 - **`reveal_when` 只跟着 `reveal_window` 走**：写了条件却没写窗口 = 条件挂空档，生成器直接拒。
   引擎的 V2 执行面按「窗口 + 条件」两步问（`skills/reveal.ts`），认不出的窗口一律**保守当作
   `own_turn`**——白名单没建执行面时，宁可少放行，也不静默给出一个谁都没实现的例外
@@ -204,12 +217,10 @@ Q&A：只能指定一名玩家的技能为**单体技能**。
     **不得**借用 `play_count`，否则神化的持有者会白拿并列的三种形状
   - 原先两件事共用 `play_legality`，专精②与并列的围栏块逐字段相同，引擎按形状把多打权利也发给了专精。
     这是标注词汇的澄清，**任何裁定都不变**
-- **引擎按完整判据元组认机制，不认技能 id**（2026-09-13，同上）：「形状」指引擎判据用到的**全部字段**
-  （`kind` / `window` / `modifies` / `targeting` / `duration` / `values` 的键…），不是单个标签。
-  **不同机制的判据元组不得相同**；`duration` 是合法的区分维度（专精②与司夜③都是 `meta_rule` + `play_legality`，
-  靠 `while_revealed` / `instant` 分开）。新标注一条子效果之前，先跑引擎的形状唯一性测试
-  （`packages/engine/test/skills/shapes.test.ts`）：新标注撞进了别的机制的判据，那里当场红；
-  有意的对称共用（合纵♠5 / 连横♠6 的②）在那张表里显式列出
+- **引擎按显式 `behavior` 与通用数据原语驱动机制，不认技能 id**：
+  - 纯数据原语效果（L2/L3/L4/L5/L6 摸牌修正、纯状态免疫等）直接由 `layer` / `values` / `procedure` / `immune` 驱动，无需 `behavior`；
+  - 具有专属逻辑的效果在围栏块声明显式 `behavior`（见 `SkillBehavior` 枚举，生成器 + `skill-defs.test.ts` 双向守门），不再靠字段组合指纹猜测技能；
+  - 新标注一条子效果后，跑 `packages/engine/test/skills/shapes.test.ts` 与 `skill-defs.test.ts` 验证行为映射唯一性（有意的对称共用如合纵♠5 / 连横♠6 的②显式登记在白名单中）
 
 ---
 

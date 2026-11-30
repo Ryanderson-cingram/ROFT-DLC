@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#151032">
+  <title>对局牌桌 · 诸神降临 v4</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="preview.js" defer></script>
+</head>
+<body class="arena-page" data-scene="turn" data-dir="1">
+  <!-- 纯奇幻环境场景背景（暮色星穹 + 远景圣殿山峦 + 暖紫绒布牌桌台面，零卡牌原画底图） -->
+  <div class="env-backdrop" aria-hidden="true">
+    <div class="env-sky-glow"></div>
+    <div class="env-stars"></div>
+    <svg class="env-horizon" viewBox="0 0 1440 540" preserveAspectRatio="none">
+      <path d="M0 320 Q180 210 380 280 T780 250 T1160 275 T1440 220 L1440 540 L0 540 Z" fill="#21144a" opacity="0.72" />
+      <!-- 远景星穹遗迹立柱剪影 -->
+      <g fill="#2b1b5d" opacity="0.65">
+        <rect x="130" y="190" width="26" height="120" rx="4" />
+        <rect x="180" y="210" width="22" height="100" rx="4" />
+        <path d="M122 194 L210 194 L196 174 L136 174 Z" />
+        <rect x="1230" y="175" width="28" height="135" rx="4" />
+        <rect x="1282" y="198" width="22" height="112" rx="4" />
+        <path d="M1222 178 L1312 178 L1296 156 L1238 156 Z" />
+      </g>
+      <path d="M0 375 Q260 300 540 355 T1080 340 T1440 315 L1440 540 L0 540 Z" fill="#180f38" opacity="0.9" />
+    </svg>
+    <div class="env-table-deck"></div>
+    <div class="env-vignette"></div>
+  </div>
+
+  <div class="focus-scrim" id="focus-scrim" aria-hidden="true"></div>
+  <div class="turn-toast" id="turn-toast" aria-live="polite">你的回合!</div>
+
+  <div class="arena-shell">
+    <header class="hud-bar">
+      <div class="hud-group">
+        <a class="icon-btn icon-btn--square" href="index.html" aria-label="返回大厅">‹</a>
+        <button class="icon-btn icon-btn--square" type="button" data-open-modal="history-modal" aria-label="牌堆与记录">☰</button>
+        <button class="icon-btn icon-btn--accent" type="button" data-open-modal="scene-modal">场景 ▾</button>
+      </div>
+      <div class="room-pill" aria-label="房间码 KX7Q2M">
+        <i class="pack-dot"></i>
+        <span>KX7Q2M</span>
+      </div>
+    </header>
+
+    <main class="stage">
+      <!-- 桌心强方向光环：4 枚高对比弧形方向大箭头 -->
+      <div class="arena-ring" id="arena-ring" aria-hidden="true">
+        <svg class="arena-orbit-svg" viewBox="0 0 200 200">
+          <g class="arena-orbit-flip">
+            <circle cx="100" cy="100" r="88" fill="none" stroke="rgba(255,240,196,0.32)" stroke-width="2" stroke-dasharray="18 14" />
+            <g fill="#ffe999" stroke="#28143e" stroke-width="1.5">
+              <path d="M96 6 L114 12 L96 19 L100 12 Z" />
+              <path d="M194 96 L188 114 L181 96 L188 100 Z" />
+              <path d="M104 194 L86 188 L104 181 L100 188 Z" />
+              <path d="M6 104 L12 86 L19 104 L12 100 Z" />
+            </g>
+            <path d="M62 20 A88 88 0 0 1 97 12" fill="none" stroke="#ffd866" stroke-width="3.5" stroke-linecap="round" opacity="0.72" />
+            <path d="M180 62 A88 88 0 0 1 188 97" fill="none" stroke="#ffd866" stroke-width="3.5" stroke-linecap="round" opacity="0.72" />
+            <path d="M138 180 A88 88 0 0 1 103 188" fill="none" stroke="#ffd866" stroke-width="3.5" stroke-linecap="round" opacity="0.72" />
+            <path d="M20 138 A88 88 0 0 1 12 103" fill="none" stroke="#ffd866" stroke-width="3.5" stroke-linecap="round" opacity="0.72" />
+          </g>
+        </svg>
+      </div>
+
+      <!-- 北座：小满（右侧超大红金立体圆钮「抓」，与 UNO! 同款！） -->
+      <div class="opp opp--north" data-seat="north">
+        <div style="position:relative">
+          <button class="player-plate" type="button" data-inspect-seat="north">
+            <span class="plate-avatar">
+              <span class="turn-ring" aria-hidden="true"></span>
+              <span class="avatar art" data-art="pursuit" aria-hidden="true"></span>
+              <span class="plate-count plate-count--uno" aria-label="剩 1 张">1</span>
+            </span>
+            <span class="plate-info">
+              <span class="plate-name">小满</span>
+              <span class="plate-skill plate-skill--hidden">未亮技能</span>
+            </span>
+          </button>
+          <button class="action-orb-red catch-orb" type="button" id="catch-uno-btn" aria-label="抓小满没喊 UNO">抓</button>
+        </div>
+        <div class="opp-status-row">
+          <span class="status-pill status-pill--rainbow">五彩</span>
+        </div>
+      </div>
+
+      <!-- 西座：阿柴 -->
+      <div class="opp opp--west" data-seat="west">
+        <button class="player-plate is-sealed" type="button" data-inspect-seat="west">
+          <span class="plate-avatar">
+            <span class="turn-ring" aria-hidden="true"></span>
+            <span class="avatar art" data-art="grace" aria-hidden="true"></span>
+            <span class="plate-count" aria-label="剩 4 张">4</span>
+          </span>
+          <span class="plate-info">
+            <span class="plate-name">阿柴</span>
+            <span class="plate-skill"><i class="suit-heart">♥1</i> 恩惠</span>
+          </span>
+        </button>
+        <div class="opp-status-row">
+          <span class="status-pill status-pill--seal">⛓ 封印</span>
+        </div>
+      </div>
+
+      <!-- 东座：老白 -->
+      <div class="opp opp--east" data-seat="east">
+        <button class="player-plate" type="button" data-inspect-seat="east">
+          <span class="plate-avatar">
+            <span class="turn-ring" aria-hidden="true"></span>
+            <span class="avatar art" data-art="bloodthorn" aria-hidden="true"></span>
+            <span class="plate-count" aria-label="剩 6 张">6</span>
+          </span>
+          <span class="plate-info">
+            <span class="plate-name">老白</span>
+            <span class="plate-skill"><i class="suit-diamond">♦2</i> 血棘</span>
+          </span>
+        </button>
+        <div class="opp-status-row">
+          <span class="status-pill status-pill--mark">魂 3/6</span>
+        </div>
+      </div>
+
+      <!-- 桌心：可点摸牌堆 + 巨幅出牌顶 -->
+      <div class="center-stage">
+        <button class="draw-pile-btn" type="button" id="draw-pile-btn" aria-label="摸一张牌，剩余 132 张">
+          <span class="play-card" data-card="back"></span>
+          <b class="pile-badge" id="draw-count">132</b>
+        </button>
+
+        <button class="top-pile-btn" type="button" id="top-pile-btn" data-open-modal="history-modal" aria-label="牌顶红 7">
+          <span class="play-card" id="top-card" data-card="R:7"></span>
+          <span class="color-beacon" id="color-beacon" aria-label="当前红色"></span>
+        </button>
+      </div>
+    </main>
+
+    <!-- 爆发舞台 1：惩罚链 + 可叠加 + 真实倒计时自动吃下 -->
+    <div class="burst-stage burst-stage--penalty" aria-live="polite">
+      <div class="penalty-orb" id="penalty-orb">+8</div>
+      <div class="punish-chain-track" id="punish-chain-track" aria-label="惩罚链"></div>
+      <div class="timer-wrap">
+        <div class="countdown-bar"><i id="penalty-bar"></i></div>
+        <span class="timer-num" id="penalty-sec">10s</span>
+      </div>
+      <div class="burst-actions">
+        <button class="btn btn--danger" type="button" id="accept-penalty-btn">吃下 8 张</button>
+      </div>
+    </div>
+
+    <!-- 爆发舞台 2：骰子接管 -->
+    <div class="burst-stage burst-stage--dice" aria-live="polite">
+      <div class="dice-row">
+        <span class="die-cube" id="die-1">2</span>
+        <span class="die-cube" id="die-2">1</span>
+      </div>
+      <div class="timer-wrap">
+        <div class="countdown-bar"><i style="transform:scaleX(0.65)"></i></div>
+        <span class="timer-num">12s</span>
+      </div>
+      <div class="burst-actions">
+        <button class="btn btn--gold" type="button" id="reroll-btn">重掷!</button>
+        <button class="btn btn--ghost" type="button" id="pass-dice-btn">放过</button>
+      </div>
+    </div>
+
+    <!-- 原地四色花瓣轮 -->
+    <div class="color-wheel" id="color-wheel" role="group" aria-label="选择跟牌颜色">
+      <button class="petal" type="button" data-color="R" data-pick-color="R">红</button>
+      <button class="petal" type="button" data-color="B" data-pick-color="B">蓝</button>
+      <button class="petal" type="button" data-color="Y" data-pick-color="Y">黄</button>
+      <button class="petal" type="button" data-color="G" data-pick-color="G">绿</button>
+    </div>
+
+    <!-- 底部核心三列：左[己方Profile+技能+外露发动] ｜ 中[1/3折叠横滑手牌+边缘渐变] ｜ 右[UNO!] -->
+    <section class="dock" aria-label="手牌与操作">
+      <div class="float-cta" id="float-cta"></div>
+
+      <div class="dock-trio">
+        <!-- 左侧：己方人物 Profile + 技能 + 标记 + 直接外露发动钮 -->
+        <div class="self-col" id="self-skill-dock">
+          <div class="self-status-bar" id="self-badges">
+            <span class="status-pill status-pill--mark">盗 2</span>
+          </div>
+          <button class="self-plate" type="button" data-inspect-seat="self" aria-label="查看我的技能 恒心">
+            <span class="self-avatar-wrap">
+              <span class="avatar art" data-art="steadfast" aria-hidden="true"></span>
+              <span class="self-lock-mask" aria-hidden="true">⛓</span>
+            </span>
+            <span class="self-plate-meta">
+              <strong>凛</strong>
+              <small>♠1 恒心</small>
+            </span>
+          </button>
+          <button class="btn btn--gold self-cast-btn" type="button" id="cast-skill-btn">发动</button>
+        </div>
+
+        <!-- 中央（最底层）：1/3 折叠横向手牌，禁竖滑、边缘渐变提示、滚轮横向滚动 -->
+        <div class="hand-rail" id="hand-rail">
+          <div class="hand-fade hand-fade--left" aria-hidden="true"></div>
+          <div class="hand-viewport" id="hand-viewport">
+            <div class="hand-arc" id="hand-arc" role="group" aria-label="你的手牌"></div>
+          </div>
+          <div class="hand-fade hand-fade--right" aria-hidden="true"></div>
+        </div>
+
+        <!-- 右侧：UNO! 大圆钮 -->
+        <div class="uno-col">
+          <button class="action-orb-red uno-btn" type="button" id="uno-btn" aria-label="喊 UNO">UNO!</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 裸卡直出 Popup -->
+  <div class="naked-layer" id="naked-inspect" hidden>
+    <div class="naked-stage">
+      <div class="naked-owner" id="naked-owner"></div>
+      <div class="naked-card-wrap" id="naked-card-wrap"></div>
+      <div class="naked-status-box" id="naked-status-box"></div>
+    </div>
+  </div>
+
+  <!-- 场景切换器 -->
+  <div class="modal-layer" id="scene-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="scene-h">
+      <div class="modal-head">
+        <h2 id="scene-h">切换状态演示</h2>
+        <button class="icon-btn icon-btn--square" type="button" data-close-modal aria-label="关闭">×</button>
+      </div>
+      <div class="demo-bar">
+        <button class="btn btn--gold btn--sm" type="button" data-set-scene="turn">我的回合</button>
+        <button class="btn btn--indigo btn--sm" type="button" data-set-scene="wait">等待阿柴</button>
+        <button class="btn btn--danger btn--sm" type="button" data-set-scene="penalty">+8 惩罚链(自动超时)</button>
+        <button class="btn btn--indigo btn--sm" type="button" data-set-scene="dice">骰子接管</button>
+        <button class="btn btn--indigo btn--sm" type="button" data-set-scene="multi">并列多选</button>
+        <button class="btn btn--indigo btn--sm" type="button" data-open-modal="draft-modal">抽 3 选 1</button>
+        <button class="btn btn--ghost btn--sm" type="button" id="flip-dir-btn">反转方向 ↺</button>
+        <button class="btn btn--ghost btn--sm" type="button" id="toggle-self-seal-btn">切换我方封印</button>
+        <button class="btn btn--ghost btn--sm" type="button" id="add-cards-btn">测 15 张折叠横滑</button>
+        <a class="btn btn--ghost btn--sm" href="room.html">等候室</a>
+        <a class="btn btn--ghost btn--sm" href="result.html">结算页</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- 抽 3 选 1 -->
+  <div class="modal-layer" id="draft-modal" hidden>
+    <div class="modal-card modal-card--wide" role="dialog" aria-modal="true" aria-labelledby="draft-h">
+      <div class="modal-head">
+        <h2 id="draft-h">挑一个技能 <span style="font-size:14px;color:var(--gold);margin-left:6px">42s</span></h2>
+        <button class="icon-btn icon-btn--square" type="button" data-close-modal aria-label="关闭">×</button>
+      </div>
+      <div class="draft-stage" id="draft-stage">
+        <button class="draft-card-btn is-selected" type="button" data-draft="steadfast"><span data-skill-card="steadfast"></span></button>
+        <button class="draft-card-btn" type="button" data-draft="grace"><span data-skill-card="grace"></span></button>
+        <button class="draft-card-btn" type="button" data-draft="bloodthorn"><span data-skill-card="bloodthorn"></span></button>
+      </div>
+      <div class="draft-foot">
+        <p class="draft-summary" id="draft-summary">回合开始时，可弃 1 张手牌，再摸 1 张。</p>
+        <button class="btn btn--gold" type="button" data-close-modal style="min-width:200px">带上牌桌</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 牌河与记录 -->
+  <div class="modal-layer" id="history-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="hist-h">
+      <div class="modal-head">
+        <h2 id="hist-h">牌河与记录</h2>
+        <button class="icon-btn icon-btn--square" type="button" data-close-modal aria-label="关闭">×</button>
+      </div>
+      <div class="tab-bar">
+        <button class="tab-btn is-active" type="button" data-tab="log">记录</button>
+        <button class="tab-btn" type="button" data-tab="played">出牌堆 11</button>
+        <button class="tab-btn" type="button" data-tab="discard">弃牌堆 3</button>
+      </div>
+      <ol class="log-list" data-tab-panel="log">
+        <li><span>老白</span><strong>打出 红 7</strong></li>
+        <li><span>小满</span><strong>打出 红 3</strong></li>
+        <li><span>阿柴</span><strong>亮出 ♥1 恩惠</strong></li>
+      </ol>
+      <ol class="log-list" data-tab-panel="played" hidden>
+        <li><span>牌顶</span><strong>红 7</strong></li>
+        <li><span>#10</span><strong>红 3</strong></li>
+        <li><span>#9</span><strong>蓝 3</strong></li>
+      </ol>
+      <ol class="log-list" data-tab-panel="discard" hidden>
+        <li><span>#3</span><strong>蓝 5</strong></li>
+        <li><span>#2</span><strong>黄 9</strong></li>
+        <li><span>#1</span><strong>绿 2</strong></li>
+      </ol>
+    </div>
+  </div>
+</body>
+</html>

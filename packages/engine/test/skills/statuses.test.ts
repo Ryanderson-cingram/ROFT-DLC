@@ -1,11 +1,15 @@
 // 状态（03 §4）。互斥与不叠层在原语里实施一次，各技能不再判断。
 import { describe, expect, it } from "vitest";
 import { applyAction, legalActions } from "../../src/index.ts";
-import { canGrantStatus, grantStatus, hasStatus, removeStatus } from "../../src/skills/primitives/statuses.ts";
+import {
+  canGrantStatus, grantStatus, hasStatus, removeStatus, statusIdsOf,
+} from "../../src/skills/primitives/statuses.ts";
+import type { StatusId } from "../../src/skills/primitives/status-registry.ts";
 import type { Board, Card, Color, GameState } from "../../src/types.ts";
 import { card, ctx, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 
-const board = (statuses: string[][]): Board => table([[], []], { statuses }).board!;
+const board = (statuses: StatusId[][]): Board => table([[], []], { statuses }).board!;
 
 describe("03 §4 状态原语", () => {
   describe("查询与赋予", () => {
@@ -29,34 +33,34 @@ describe("03 §4 状态原语", () => {
 
   describe("不叠层（§4「所有状态不能叠加多层」）", () => {
     it("重复赋予同一状态不会出现两份", () => {
-      const after = grantStatus(grantStatus(board([[], []]), 0, "神化"), 0, "神化");
-      expect(after.statuses[0]).toEqual(["神化"]);
+      const after = grantStatus(grantStatus(board([[], []]), 0, "同命"), 0, "同命");
+      expect(statusIdsOf(after, 0)).toEqual(["同命"]);
     });
   });
 
   describe("负面三者互斥（§4「有五彩/心盲/恋战之一时不能获得另外两种」）", () => {
-    it.each([
+    it.each<[StatusId, StatusId]>([
       ["五彩", "心盲"],
       ["五彩", "恋战"],
       ["心盲", "五彩"],
       ["心盲", "恋战"],
       ["恋战", "五彩"],
       ["恋战", "心盲"],
-    ])("已有 %s 时不能获得 %s", (held: string, blocked: string) => {
+    ])("已有 %s 时不能获得 %s", (held, blocked) => {
       const after = grantStatus(board([[held], []]), 0, blocked);
-      expect(after.statuses[0]).toEqual([held]);
+      expect(statusIdsOf(after, 0)).toEqual([held]);
       expect(canGrantStatus(board([[held], []]), 0, blocked)).toBe(false);
     });
 
     it("互斥只管这三者，不挡别的状态", () => {
       const after = grantStatus(board([["五彩"], []]), 0, "同命");
-      expect(after.statuses[0]).toEqual(["五彩", "同命"]);
+      expect(statusIdsOf(after, 0)).toEqual(["五彩", "同命"]);
     });
 
     it("三者之外的状态可以任意共存（封印 + 领域 + 同命）", () => {
       let b = board([[], []]);
-      for (const s of ["封印", "领域", "同命"]) b = grantStatus(b, 0, s);
-      expect(b.statuses[0]).toEqual(["封印", "领域", "同命"]);
+      for (const s of ["封印", "领域", "同命"] as StatusId[]) b = grantStatus(b, 0, s);
+      expect(statusIdsOf(b, 0)).toEqual(["封印", "领域", "同命"]);
     });
   });
 
@@ -74,35 +78,35 @@ describe("03 §4 状态原语", () => {
 
     it("领域挡住恋战后，仍可改为获得心盲（恋战没进去就不占互斥名额）", () => {
       const after = grantStatus(grantStatus(board([["领域"], []]), 0, "恋战"), 0, "心盲");
-      expect(after.statuses[0]).toEqual(["领域", "心盲"]);
+      expect(statusIdsOf(after, 0)).toEqual(["领域", "心盲"]);
     });
 
     // §4 只写「免疫恋战」，没写「获得领域时驱散已有的恋战」。免疫 ≠ 驱散，
     // 当前实现不驱散——**待裁定**，文档定了再改这条。
     it("【待裁定】当前行为：已有恋战再获得领域，恋战不被移除", () => {
       const after = grantStatus(board([["恋战"], []]), 0, "领域");
-      expect(after.statuses[0]).toEqual(["恋战", "领域"]);
+      expect(statusIdsOf(after, 0)).toEqual(["恋战", "领域"]);
     });
   });
 
   describe("移除", () => {
     it("移除已有的状态", () => {
-      expect(removeStatus(board([["封印", "同命"], []]), 0, "封印").statuses[0]).toEqual(["同命"]);
+      expect(statusIdsOf(removeStatus(board([["封印", "同命"], []]), 0, "封印"), 0)).toEqual(["同命"]);
     });
 
     it("移除不存在的状态不报错，局面照旧", () => {
-      expect(removeStatus(board([["封印"], []]), 0, "五彩").statuses[0]).toEqual(["封印"]);
+      expect(statusIdsOf(removeStatus(board([["封印"], []]), 0, "五彩"), 0)).toEqual(["封印"]);
     });
 
     it("移除后原本被互斥挡住的状态可以获得了", () => {
       const after = grantStatus(removeStatus(board([["五彩"], []]), 0, "五彩"), 0, "心盲");
-      expect(after.statuses[0]).toEqual(["心盲"]);
+      expect(statusIdsOf(after, 0)).toEqual(["心盲"]);
     });
 
     it("不改入参", () => {
       const before = board([["封印"], []]);
       removeStatus(before, 0, "封印");
-      expect(before.statuses[0]).toEqual(["封印"]);
+      expect(statusIdsOf(before, 0)).toEqual(["封印"]);
     });
   });
 });
@@ -115,7 +119,7 @@ describe("03 §4 状态原语", () => {
 describe("五彩的执行面（03 §4）", () => {
   const R7 = card("R", "7");
   /** 座位 0 带五彩、轮到他；牌顶红 7（跟色 R、跟面 7）。 */
-  const rainbow = (hand: Card[], over: Partial<Board> = {}): GameState =>
+  const rainbow = (hand: Card[], over: BoardPatch = {}): GameState =>
     table([hand, [card("Y", "1")], [card("Y", "2")]], {
       playedPile: [R7],
       drawPile: [card("G", "1"), card("G", "2"), card("G", "3")],

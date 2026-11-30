@@ -15,6 +15,7 @@ import { applyAction, legalActions, projectView } from "../../src/index.ts";
 import { drawModifiersFor } from "../../src/skills/draw-passives.ts";
 import { resolveDrawCount } from "../../src/skills/primitives/draw-modifier.ts";
 import { card, ctx, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 import type { Board, Card, GameState, PunishChain } from "../../src/types.ts";
 
 const R7 = card("R", "7");
@@ -22,7 +23,7 @@ const filler = (n: number) => Array.from({ length: n }, () => card("G", "9"));
 const SONGS = ["活泼板", "战争序", "樱时雨", "行进曲"] as const;
 
 /** 座位 0 亮着吟游、轮到他；牌顶红 7（不是 +2/+4，所以唱得了歌）。 */
-const seated = (over: Partial<Board> = {}, hand: Card[] = [card("R", "3"), card("B", "8")]): GameState =>
+const seated = (over: BoardPatch = {}, hand: Card[] = [card("R", "3"), card("B", "8")]): GameState =>
   table([hand, [card("Y", "1")], [card("Y", "2")]], {
     playedPile: [R7],
     drawPile: filler(40),
@@ -34,7 +35,7 @@ const seated = (over: Partial<Board> = {}, hand: Card[] = [card("R", "3"), card(
 const sing = (s: GameState, key: string, seat = 0) =>
   applyAction(s, { type: "activateSkill", seat, effectKey: key }, ctx());
 /** 直接把牌桌摆成「已经在唱某支歌」。 */
-const singing = (key: string, over: Partial<Board> = {}, hand?: Card[]) =>
+const singing = (key: string, over: BoardPatch = {}, hand?: Card[]) =>
   seated({ chosen: { "club-5": { key, seat: 0 } }, ...over }, hand);
 
 /** 一条惩罚链，贡献总和 `total`。 */
@@ -48,9 +49,16 @@ const facing = (s: GameState, victim: number, c: PunishChain): GameState => ({
   ...s,
   phase: "play",
   board: { ...s.board!, punish: c, currentSeat: 1 },
-  pendingWindow: {
-    type: "punishStack", actors: [victim], deadline: "2026-07-28T12:00:30.000Z", defaultChoice: "accept", resume: "play",
-  },
+  resolutionStack: [{
+    kind: "window",
+    windowType: "punishStack",
+    actors: [victim],
+    deadline: "2026-07-28T12:00:30.000Z",
+    defaultChoice: "accept",
+    resume: "play",
+    publicContext: { total: c.total },
+    privateContext: {},
+  }],
 });
 const eat = (s: GameState, seat: number) =>
   applyAction(s, { type: "respond", seat, windowId: `w${s.version}:punishStack`, choice: "accept" }, ctx());

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyAction } from "../src/index.ts";
+import { applyAction, topWindow } from "../src/index.ts";
 import { windowIdOf } from "../src/legal.ts";
 import { card, ctx, table } from "./helpers.ts";
 import type { GameState } from "../src/types.ts";
@@ -24,8 +24,8 @@ function opened() {
 describe("punish stacking (01 §5)", () => {
   it("P3: playing +2 opens a punishStack window on the next seat", () => {
     const { after } = opened();
-    const w = after.pendingWindow!;
-    expect(w.type).toBe("punishStack");
+    const w = topWindow(after)!;
+    expect(w.windowType).toBe("punishStack");
     expect(w.actors).toEqual([1]);
     expect(w.defaultChoice).toBe("accept");
     expect(w.resume).toBe("play");
@@ -55,7 +55,7 @@ describe("punish stacking (01 §5)", () => {
       { seat: 1, face: "+4", draw: 4, color: "G" },
     ]);
     expect(p.total).toBe(6);
-    expect(r.state.pendingWindow!.actors).toEqual([2]);
+    expect(topWindow(r.state)!.actors).toEqual([2]);
   });
 
   it("P4: on a +2 chain a +4 is a legal stack but still needs a chosen colour", () => {
@@ -90,7 +90,7 @@ describe("punish stacking (01 §5)", () => {
     const b = r.state.board!;
     expect(b.hands[1]).toHaveLength(5); // 3 张原手牌 + 摸 2
     expect(b.punish).toBeUndefined();
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(b.currentSeat).toBe(2);
     const own = b.hands[1][0];
     expect(applyAction(r.state, { type: "playCards", seat: 1, cardIds: [own.id] }, ctx()).rejected?.reason)
@@ -166,7 +166,7 @@ describe("claimTimeout (spec §7)", () => {
     );
     expect(r.rejected).toBeUndefined();
     expect(r.state.board!.hands[1]).toHaveLength(5);
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.state.board!.currentSeat).toBe(2);
   });
 

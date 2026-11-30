@@ -11,7 +11,7 @@
  * 隐私不在这里测：入参类型是 `ClientSnapshot`，它的隐私由 `engine/test/edge/snapshot-privacy.test.ts` 守着。
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, projectView } from "../../engine/src/index.ts";
+import { applyAction, projectView, topWindow } from "../../engine/src/index.ts";
 import type { Action, ClientSnapshot, GameState, RulePack } from "../../engine/src/index.ts";
 import { NOW, card, ctx, lcg, lobby, table } from "../../engine/test/helpers.ts";
 import {
@@ -33,7 +33,7 @@ function plus2Window() {
     { playedPile: [card("R", "7")], currentSeat: 1 },
   );
   const s = applyAction(s0, { type: "playCards", seat: 1, cardIds: [plus2.id] }, ctx()).state;
-  expect(s.pendingWindow).toMatchObject({ type: "punishStack", actors: [2] });
+  expect(topWindow(s)).toMatchObject({ windowType: "punishStack", actors: [2] });
   expect(s.board!.currentSeat).toBe(1);
   return s;
 }
@@ -42,9 +42,9 @@ function plus2Window() {
 function draftAfterSeat0() {
   const c = ctx(lcg(7));
   const s0 = applyAction(lobby(3, "gods"), { type: "startGame", seat: 0 }, c).state;
-  expect(s0.pendingWindow?.type).toBe("skillDraft");
+  expect(topWindow(s0)?.windowType).toBe("skillDraft");
   const s = applyAction(s0, projectView(s0, 0).legalActions[0], c).state;
-  expect(s.pendingWindow?.actors).toEqual([1, 2]);
+  expect(topWindow(s)?.actors).toEqual([1, 2]);
   expect(s.board!.currentSeat).toBe(0);
   return s;
 }
@@ -141,7 +141,7 @@ describe("fallback 顺序", () => {
 describe("thinkBudgetMs", () => {
   const s = plus2Window();
   const v = projectView(s, 2);
-  const deadline = Date.parse(v.pendingWindow!.deadline);
+  const deadline = Date.parse(v.activeWindow!.deadline);
   it.each([
     ["窗口还剩 30 秒", 30_000, STEP_CAP_MS],
     ["窗口还剩 5 秒：减去落库余量", 5_000, 3_000],
@@ -189,12 +189,30 @@ describe("牌桌文本", () => {
       [[card("G", "1"), card("G", "2")], [p2, card("R", "5")], [card("Y", "3"), card("Y", "4")]],
       { rulePack: "gods", playedPile: [card("R", "7")], currentSeat: 1, skills: ["heart-5", "diamond-1", null], revealed: [true, true, false] },
     );
-    const s = applyAction(s0, { type: "playCards", seat: 1, cardIds: [p2.id], useAssault: true }, ctx(lcg(3))).state;
+    const s = applyAction(s0, { type: "playCards", seat: 1, cardIds: [p2.id], modifiers: ["assault_dice"] }, ctx(lcg(3))).state;
     const view = projectView(s, 0);
     expect(view.dice).toMatchObject({ seat: 1, values: [expect.any(Number)] });
     const line = renderTable(view, nameOf, []).split("\n").find((l) => l.includes("掷出"));
     expect(line).toContain(`座位 2（座位2）因 强袭·${view.dice!.reason} 掷出 ${view.dice!.values[0]}`);
     expect(line).not.toContain("神授");
+  });
+
+  it("异议♥8②的 accept:N 选项渲染成中文人话，不泄露原始 token", () => {
+    const p2 = card("R", "+2");
+    const s0 = table(
+      [[p2, card("R", "5")], [card("G", "1"), card("G", "2")], [card("Y", "3"), card("Y", "4")]],
+      {
+        playedPile: [card("R", "7")],
+        skills: [null, "heart-8", null],
+        revealed: [false, true, false],
+        marks: [{}, { 异: 2 }, {}],
+      },
+    );
+    const s = applyAction(s0, { type: "playCards", seat: 0, cardIds: [p2.id] }, ctx()).state;
+    const labels = buildOptions(projectView(s, 1)).map((o) => o.label);
+    expect(labels).toContain("吃下（弃 1 个异，少摸 1 张）");
+    expect(labels).toContain("吃下（弃 2 个异，少摸 2 张）");
+    expect(labels.some((l) => l.includes("accept:"))).toBe(false);
   });
 });
 

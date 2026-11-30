@@ -1,0 +1,26 @@
+{
+  "name": "@roft/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env src/index.ts",
+    "start": "node --env-file-if-exists=.env src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@roft/bot": "workspace:*",
+    "@roft/engine": "workspace:*",
+    "@roft/protocol": "workspace:*",
+    "@roft/stats": "workspace:*",
+    "@supabase/supabase-js": "2.86.0",
+    "ws": "^8.21.1"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "@types/ws": "^8.18.1",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}

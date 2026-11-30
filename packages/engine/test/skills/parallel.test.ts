@@ -5,9 +5,10 @@ import { describe, expect, it } from "vitest";
 import { applyAction, legalActions, projectView } from "../../src/index.ts";
 import type { Board, Card, Color, GameState } from "../../src/types.ts";
 import { card, ctx, ctxAfter, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 
 /** 座位 0 持并列并已亮出；牌顶默认蓝 2。 */
-const par = (hands: Card[][], over: Partial<Board> = {}, state: Partial<GameState> = {}) =>
+const par = (hands: Card[][], over: BoardPatch = {}, state: Partial<GameState> = {}) =>
   table(hands, {
     playedPile: [card("B", "2")],
     skills: ["heart-4", null, null],
@@ -133,7 +134,7 @@ describe("并列的形状校验", () => {
 
 describe("并列的权利（V3 / 压制 / 出牌时机）", () => {
   const two = () => [card("Y", "2"), card("Y", "2")];
-  const tryMulti = (over: Partial<Board>) => {
+  const tryMulti = (over: BoardPatch) => {
     const cards = two();
     const s = par([[...cards, card("R", "9")], [card("R", "1")], [card("R", "1")]], over);
     return play(s, cards).rejected?.reason;
@@ -239,7 +240,7 @@ describe("activeFace 的生命周期", () => {
       revealed: [true, true, false],
     });
     const after = play(s, six).state; // activeFace = "9"，堆顶是蓝 5
-    const r = applyAction(after, { type: "playCards", seat: 1, cardIds: [y8.id], useSkill: true }, ctx());
+    const r = applyAction(after, { type: "playCards", seat: 1, cardIds: [y8.id], modifiers: ["card_value_boost"] }, ctx());
     expect(r.rejected).toBeUndefined();
   });
 

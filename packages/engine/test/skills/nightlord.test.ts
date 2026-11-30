@@ -1,17 +1,18 @@
 // 司夜♣3：①打出无色牌掷骰获盗、②阶段 1 花 1 盗与人盲换 1 张、③3/5 盗放宽末牌。
 // 规则：04 ♣3（含 2026-07-30 补齐的②流程）、01-T2/S16/U5、06-Q11/Q34/Q57。
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions, projectView } from "../../src/index.ts";
+import { applyAction, legalActions, projectView, topWindow, topWindowOf } from "../../src/index.ts";
 import { loadSkills } from "../../src/skills/registry.ts";
 import { markCount } from "../../src/skills/primitives/marks.ts";
 import { card, ctx, roll, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 import type { Action, Board, Card, GameState } from "../../src/types.ts";
 
 const R7 = card("R", "7");
 const LATER = "2026-07-28T12:00:31.000Z";
 
 /** 3 人局：座位 0 持司夜并已亮出（V3），牌顶红 7。 */
-const seated = (over: Partial<Board> = {}, hands?: Card[][]) =>
+const seated = (over: BoardPatch = {}, hands?: Card[][]) =>
   table(hands ?? [[card(null, "wild"), card("R", "1")], [card("Y", "5"), card("B", "2")], [card("Y", "2")]], {
     skills: ["club-3", null, null],
     revealed: [true, false, false],
@@ -19,13 +20,13 @@ const seated = (over: Partial<Board> = {}, hands?: Card[][]) =>
     ...over,
   });
 
-const wid = (s: GameState) => `w${s.version}:${s.pendingWindow!.type}`;
+const wid = (s: GameState) => `w${s.version}:${topWindow(s)!.windowType}`;
 const play = (s: GameState, seat: number, id: string, extra: Record<string, unknown> = {}, rng = roll(2)) =>
   applyAction(s, { type: "playCards", seat, cardIds: [id], ...extra } as Action, ctx(rng));
 const respond = (s: GameState, seat: number, choice: string) =>
   applyAction(s, { type: "respond", seat, windowId: wid(s), choice }, ctx());
 const steal = (s: GameState, target: number, pick = 0) =>
-  applyAction(s, { type: "stealSwap", seat: 0, target }, ctx(() => pick));
+  applyAction(s, { type: "activateSkill", seat: 0, effectKey: "2", target }, ctx(() => pick));
 const stealsOf = (s: GameState, seat = 0) => markCount(s.board!, seat, "盗");
 
 // ---------------------------------------------------------------- ① 获盗
@@ -85,8 +86,8 @@ describe("司夜①与惩罚窗口的时序", () => {
       "marksGained",
       "punishWindowOpened",
     ]);
-    expect(r.state.pendingWindow!.type).toBe("punishStack");
-    expect(r.state.pendingWindow!.actors).toEqual([1]);
+    expect(topWindow(r.state)!.windowType).toBe("punishStack");
+    expect(topWindow(r.state)!.actors).toEqual([1]);
     expect(stealsOf(r.state)).toBe(2);
   });
 
@@ -97,13 +98,13 @@ describe("司夜①与惩罚窗口的时序", () => {
       [card("Y", "2")],
     ]);
     const rolled = play(s, 0, s.board!.hands[0][0].id, { chosenColor: "G" }, roll(2));
-    expect(rolled.state.pendingWindow!.type).toBe("diceTakeover");
+    expect(topWindow(rolled.state)!.windowType).toBe("diceTakeover");
     expect(stealsOf(rolled.state)).toBe(0);
 
     const settled = respond(rolled.state, 1, "pass").state;
     expect(stealsOf(settled)).toBe(2);
-    expect(settled.pendingWindow!.type).toBe("punishStack");
-    expect(settled.pendingDice).toBeUndefined();
+    expect(topWindow(settled)!.windowType).toBe("punishStack");
+    expect(topWindowOf(settled, "diceTakeover")).toBeUndefined();
   });
 
   it("强袭接管重掷 → 获盗按接管者的点数", () => {
@@ -121,7 +122,7 @@ describe("司夜①与惩罚窗口的时序", () => {
 // ---------------------------------------------------------------- ② 花盗换牌
 
 /** 座位 0 持 2 个盗，座位 1 手里两张（Y5 在前）。 */
-const withSteals = (n = 2, over: Partial<Board> = {}) =>
+const withSteals = (n = 2, over: BoardPatch = {}) =>
   seated({ marks: [{ 盗: n }, {}, {}], ...over });
 
 describe("司夜② 花盗换牌", () => {
@@ -133,7 +134,7 @@ describe("司夜② 花盗换牌", () => {
     expect(stealsOf(r.state)).toBe(1);
     expect(r.state.board!.hands[0].map((c) => c.id)).toContain(target.id);
     expect(r.state.board!.hands[1].map((c) => c.id)).not.toContain(target.id);
-    expect(r.state.pendingWindow).toMatchObject({ type: "swapReturn", actors: [0], defaultChoice: "stolen" });
+    expect(topWindow(r.state)).toMatchObject({ windowType: "swapReturn", actors: [0], defaultChoice: "stolen" });
   });
 
   it("还一张自己原有的牌：牌到对方手里，回合还在自己这儿", () => {
@@ -144,7 +145,7 @@ describe("司夜② 花盗换牌", () => {
     expect(r.rejected).toBeUndefined();
     expect(r.state.board!.hands[1].map((c) => c.id)).toContain(mine.id);
     expect(r.state.board!.hands[0].map((c) => c.id)).not.toContain(mine.id);
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.state.board!.currentSeat).toBe(0);
     expect(r.state.phase).toBe("turnStart");
   });
@@ -242,9 +243,9 @@ describe("司夜②的边界", () => {
 
   it("没亮出（V3）/ 被封印（P9）都用不了", () => {
     expect(steal(withSteals(2, { revealed: [false, false, false] }), 1).rejected?.reason)
-      .toBe("skill_unavailable");
+      .toBe("not_revealed");
     expect(steal(withSteals(2, { statuses: [["封印"], [], []] }), 1).rejected?.reason)
-      .toBe("skill_unavailable");
+      .toBe("suppressed");
   });
 
   it("不是自己的回合、或已经有窗口挂着 → 拒", () => {
@@ -272,16 +273,16 @@ describe("司夜②的边界", () => {
       [[p2, card("R", "1")], [card("R", "+2"), card("Y", "5")], [card("Y", "2"), card("Y", "6")]],
     );
     const opened = play(s, 0, p2.id).state;
-    expect(opened.pendingWindow!.type).toBe("punishStack");
-    const swap = (st: GameState) => applyAction(st, { type: "stealSwap", seat: 1, target: 2 }, ctx());
+    expect(topWindow(opened)!.windowType).toBe("punishStack");
+    const swap = (st: GameState) => applyAction(st, { type: "activateSkill", seat: 1, effectKey: "2", target: 2 }, ctx());
     expect(swap(opened).rejected?.reason).toBe("pending_window");
-    expect(legalActions(opened, 1).some((a) => a.type === "stealSwap")).toBe(false);
+    expect(legalActions(opened, 1).some((a) => a.type === "activateSkill")).toBe(false);
 
     const stacked = respond(opened, 1, "stack").state;
     expect(stacked.phase).toBe("play");
     expect(stacked.board!.currentSeat).toBe(1);
-    expect(swap(stacked).rejected?.reason).toBe("wrong_phase");
-    expect(legalActions(stacked, 1).some((a) => a.type === "stealSwap")).toBe(false);
+    expect(swap(stacked).rejected?.reason).toBe("suppressed");
+    expect(legalActions(stacked, 1).some((a) => a.type === "activateSkill")).toBe(false);
   });
 });
 
@@ -296,7 +297,7 @@ describe("司夜③ 盗改末牌", () => {
     expect(r.state.phase).toBe("finished");
     expect(stealsOf(r.state)).toBe(0);
     expect(r.state.board!.punish).toBeUndefined();
-    expect(r.state.pendingWindow).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.events.map((e) => e.type)).toEqual(["cardPlayed", "marksSpent", "gameEnded"]);
   });
 
@@ -306,7 +307,7 @@ describe("司夜③ 盗改末牌", () => {
     expect(r.state.board!.winner).toBeUndefined();
     expect(r.state.board!.hands[0]).toHaveLength(1);
     expect(stealsOf(r.state)).toBe(2);
-    expect(r.state.pendingWindow!.type).toBe("punishStack");
+    expect(topWindow(r.state)!.windowType).toBe("punishStack");
   });
 
   it("5 盗打出末张 +4（惩罚轮里合法叠）：收官获胜，扣 5 盗", () => {
@@ -350,15 +351,15 @@ describe("司夜③ 盗改末牌", () => {
 // ---------------------------------------------------------------- 可点性与快照
 
 describe("司夜的 legalActions 与快照", () => {
-  it("阶段 1 盗够花时，对每个有手牌的对手各给一条 stealSwap", () => {
-    expect(legalActions(withSteals(), 0).filter((a) => a.type === "stealSwap")).toEqual([
-      { type: "stealSwap", seat: 0, target: 1 },
-      { type: "stealSwap", seat: 0, target: 2 },
+  it("阶段 1 盗够花时，对每个有手牌的对手各给一条 activateSkill(effectKey='2', target)", () => {
+    expect(legalActions(withSteals(), 0).filter((a) => a.type === "activateSkill")).toEqual([
+      { type: "activateSkill", seat: 0, effectKey: "2", target: 1 },
+      { type: "activateSkill", seat: 0, effectKey: "2", target: 2 },
     ]);
   });
 
   it("盗不够就没有那条动作", () => {
-    expect(legalActions(withSteals(0), 0).some((a) => a.type === "stealSwap")).toBe(false);
+    expect(legalActions(withSteals(0), 0).some((a) => a.type === "activateSkill")).toBe(false);
   });
 
   it("还牌窗口里，自己手上每张牌各是一个选项（含刚抽那张）", () => {

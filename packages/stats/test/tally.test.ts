@@ -1,4 +1,4 @@
-import { applyAction } from "@roft/engine";
+import { applyAction, topWindowOf } from "@roft/engine";
 import type { Board, Card, Color, EngineEvent, Face, GameState } from "@roft/engine";
 import { describe, expect, it } from "vitest";
 import { GAME_TIMEZONE, hourIn, sliceCurrentGame, tallyGame } from "../src/tally.ts";
@@ -95,7 +95,16 @@ describe("tallyGame · 对着真引擎的事件流", () => {
         punish: { initiator: 0, segments: [{ seat: 0, face: "+2", draw: 2 }, { seat: 0, face: "+4", draw: 4 }], total: 6 },
       }),
       phase: "play",
-      pendingWindow: { type: "punishStack", actors: [1], deadline: NOW, defaultChoice: "accept", resume: "play" },
+      resolutionStack: [{
+        kind: "window",
+        windowType: "punishStack",
+        actors: [1],
+        deadline: NOW,
+        defaultChoice: "accept",
+        resume: "play",
+        publicContext: { total: 6 },
+        privateContext: {},
+      }],
     };
     const dice = [2, 1, 1];
     let i = 0;
@@ -108,6 +117,86 @@ describe("tallyGame · 对着真引擎的事件流", () => {
     const me = tallyGame(r.events, r.state, NOON).get(1)!.delta;
     expect(me.diceRolled).toBe(3); // +2 一颗、+4 两颗
     expect(me.diceHist).toEqual([0, 2, 1]);
+  });
+
+  it("全流程回归（startGame → 选技能 → 影歌攒魂 / 合纵拒盟 → 多回合出牌至获胜）：先手、回合数、魂标记与独狼全部对齐真引擎", () => {
+    const rng = (() => {
+      let s = 42;
+      return () => {
+        s = (s * 1664525 + 1013904223) >>> 0;
+        return s / 0x100000000;
+      };
+    })();
+    const events: EngineEvent[] = [];
+    let state: GameState = {
+      version: 0,
+      phase: "lobby",
+      seats: [{ userId: "u0" }, { userId: "u1" }, { userId: "u2" }],
+      config: { rulePack: "base", skillDraft: "draft3" },
+    };
+    const step = (a: Parameters<typeof applyAction>[1]) => {
+      const r = applyAction(state, a, { rng, now: NOW });
+      expect(r.rejected, JSON.stringify(a)).toBeUndefined();
+      events.push(...r.events);
+      state = r.state;
+    };
+
+    // 1. 真实 startGame（发出带 starter 牌对象 + firstSeat: 0 的 gameStarted）
+    step({ type: "startGame", seat: 0 });
+    for (const seat of [0, 1, 2]) {
+      const opt = topWindowOf(state, "skillDraft")!.privateContext.options[seat][0];
+      step({ type: "respond", seat, windowId: `w${state.version}:skillDraft`, choice: opt });
+    }
+    expect(state.phase).toBe("turnStart");
+
+    // 2. 注入确定性牌面覆盖：座位 0 持影歌、座位 1 持合纵、座位 2 持连横（未亮出），测完攒魂 + 拒盟 + 多回合终局
+    const r3 = card("R", "3");
+    const r5 = card("R", "5");
+    const r8 = card("R", "8");
+    state = {
+      ...state,
+      board: {
+        ...state.board!,
+        playedPile: [card("R", "7")],
+        activeColor: "R",
+        drawPile: Array.from({ length: 30 }, () => card("B", "9")),
+        hands: [[r3, r5], [r8, card("G", "1")], [card("Y", "2"), card("Y", "4")]],
+        skills: ["diamond-3", "spade-5", "spade-6"],
+        revealed: [true, false, false],
+      },
+    };
+
+    // 座位 0 发动影歌①攒魂（其余两人都不亮，各摸 3 张 → 共攒 6 个魂，soulHarvestEnded.gained = 6）
+    step({ type: "activateSkill", seat: 0, effectKey: "1", declared: { color: "R", face: "9" } });
+    step({ type: "respond", seat: 1, windowId: `w${state.version}:soulHarvest`, choice: "draw3" });
+    step({ type: "respond", seat: 2, windowId: `w${state.version}:soulHarvest`, choice: "draw3" });
+    // 座位 0 打出红 3（回合交接 #1）
+    step({ type: "playCards", seat: 0, cardIds: [r3.id] });
+    // 座位 1 亮出合纵 → 开 alliance 窗口 → 座位 2 拒绝（public 不含 seat，由 Board.allianceRefusedBy 记账）
+    step({ type: "revealSkill", seat: 1 });
+    step({ type: "respond", seat: 2, windowId: `w${state.version}:alliance`, choice: "refuse" });
+    // 座位 1 打出红 8（回合交接 #2），座位 2 摸牌打不出自动过（回合交接 #3）
+    step({ type: "playCards", seat: 1, cardIds: [r8.id] });
+    step({ type: "drawCard", seat: 2 });
+    // 座位 0 打出最后一张红 5 获胜
+    step({ type: "playCards", seat: 0, cardIds: [r5.id] });
+    expect(state.phase).toBe("finished");
+    expect(state.board!.winner).toBe(0);
+
+    const tallied = tallyGame(events, state, NOON);
+    const s0 = tallied.get(0)!;
+    const s2 = tallied.get(2)!;
+    // 先手（座位 0）统计不再恒为 0
+    expect(s0.delta.gamesFirst).toBe(1);
+    expect(s0.delta.winsFirst).toBe(1);
+    expect(tallied.get(1)!.delta.gamesFirst).toBe(0);
+    // 回合数来自真实 Board.turn（3 次交接），而不是 0
+    expect(s0.delta.turns).toBe(3);
+    expect(s0.delta.fastestWinTurns).toBe(3);
+    // 影歌攒魂计入 marksGained
+    expect(s0.delta.marksGained).toBe(6);
+    // 匿名化的 allianceRefused 仍正确归账给座位 2
+    expect(s2.delta.alliancesRefused).toBe(1);
   });
 });
 

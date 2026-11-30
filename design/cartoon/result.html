@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#151032">
+  <title>结算 · 诸神降临 v4</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="preview.js" defer></script>
+</head>
+<body class="result-page" data-result="win">
+  <div class="env-backdrop env-backdrop--win" id="result-bg" aria-hidden="true">
+    <div class="env-sky-glow"></div>
+    <div class="env-stars"></div>
+    <svg class="env-horizon" viewBox="0 0 1440 540" preserveAspectRatio="none">
+      <path d="M0 320 Q180 210 380 280 T780 250 T1160 275 T1440 220 L1440 540 L0 540 Z" fill="#21144a" opacity="0.72" />
+      <g fill="#2b1b5d" opacity="0.65">
+        <rect x="130" y="190" width="26" height="120" rx="4" />
+        <rect x="180" y="210" width="22" height="100" rx="4" />
+        <path d="M122 194 L210 194 L196 174 L136 174 Z" />
+        <rect x="1230" y="175" width="28" height="135" rx="4" />
+        <rect x="1282" y="198" width="22" height="112" rx="4" />
+        <path d="M1222 178 L1312 178 L1296 156 L1238 156 Z" />
+      </g>
+      <path d="M0 375 Q260 300 540 355 T1080 340 T1440 315 L1440 540 L0 540 Z" fill="#180f38" opacity="0.9" />
+    </svg>
+    <div class="env-vignette"></div>
+  </div>
+
+  <div class="result-screen">
+    <header class="hud-bar">
+      <div class="hud-group">
+        <a class="icon-btn icon-btn--square" href="index.html" aria-label="返回大厅">‹</a>
+        <button class="icon-btn icon-btn--accent" type="button" data-open-modal="result-modal">切换 ▾</button>
+      </div>
+      <span class="room-pill"><i class="pack-dot"></i>KX7Q2M</span>
+    </header>
+
+    <main class="result-main">
+      <h1 class="art-title" id="result-headline">大获全胜!</h1>
+
+      <div class="medal-stage" aria-hidden="true">
+        <div class="medal-rays"></div>
+        <span class="play-card medal-card medal-card--l" data-card="B:7"></span>
+        <span class="play-card medal-card medal-card--r" data-card="Y:2"></span>
+        <div class="medal-circle">
+          <span class="art" id="medal-art" data-art="steadfast"></span>
+        </div>
+        <span class="medal-chip" id="medal-chip">凛</span>
+      </div>
+
+      <div class="roster-grid">
+        <div class="roster-row is-winner" data-r-seat="0">
+          <span class="avatar art" data-art="steadfast" aria-hidden="true"></span>
+          <span>凛</span>
+          <strong data-r-count="0">0</strong>
+        </div>
+        <div class="roster-row" data-r-seat="1">
+          <span class="avatar art" data-art="grace" aria-hidden="true"></span>
+          <span>阿柴</span>
+          <strong data-r-count="1">2</strong>
+        </div>
+        <div class="roster-row" data-r-seat="2">
+          <span class="avatar art" data-art="pursuit" aria-hidden="true"></span>
+          <span>小满</span>
+          <strong data-r-count="2">4</strong>
+        </div>
+        <div class="roster-row" data-r-seat="3">
+          <span class="avatar art" data-art="bloodthorn" aria-hidden="true"></span>
+          <span>老白</span>
+          <strong data-r-count="3">5</strong>
+        </div>
+      </div>
+
+      <div class="seal-unlock" id="seal-unlock">
+        <span class="seal-stamp" aria-hidden="true">初</span>
+        <strong>初登盘</strong>
+      </div>
+
+      <div class="result-cta">
+        <a class="btn btn--gold" href="room.html">再来一局 ›</a>
+        <div class="result-sub">
+          <a class="link-btn" href="game.html">回牌桌</a>
+          <a class="link-btn" href="index.html">退出房间</a>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="modal-layer" id="result-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="res-h">
+      <div class="modal-head">
+        <h2 id="res-h">切换结算状态</h2>
+        <button class="icon-btn icon-btn--square" type="button" data-close-modal aria-label="关闭">×</button>
+      </div>
+      <div class="demo-bar">
+        <button class="btn btn--gold btn--sm" type="button" data-set-result="win">自己获胜</button>
+        <button class="btn btn--indigo btn--sm" type="button" data-set-result="loss">对手获胜</button>
+        <button class="btn btn--ghost btn--sm" type="button" data-set-result="draw">平局</button>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

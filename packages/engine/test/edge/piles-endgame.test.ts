@@ -6,7 +6,7 @@
  * 终止一条惩罚链」。
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions, projectView } from "../../src/index.ts";
+import { applyAction, legalActions, projectView, topWindow } from "../../src/index.ts";
 import { windowIdOf } from "../../src/legal.ts";
 import { MAX_RESHUFFLES, stalemate } from "../../src/legal.ts";
 import { card, ctx, table } from "../helpers.ts";
@@ -113,7 +113,7 @@ describe("U8 补充：平局判在回合交接，不在半路终止一条惩罚�
     expect(r.rejected).toBeUndefined();
     expect(stalemate(r.state.board!)).toBe(true);
     expect(r.state.phase).toBe("afterPlay");
-    expect(r.state.pendingWindow!.type).toBe("punishStack");
+    expect(topWindow(r.state)!.windowType).toBe("punishStack");
     expect(r.state.board!.punish!.total).toBe(2);
   });
 
@@ -140,6 +140,31 @@ describe("U8 补充：平局判在回合交接，不在半路终止一条惩罚�
     expect(r.rejected).toBeUndefined();
     expect(r.state.phase).toBe("finished");
     expect(r.state.board!.winner).toBeUndefined();
+  });
+
+  it("回合内主动技能（恒心）抽干最后一张牌时不提前判平局：本回合仍可打出末牌获胜", () => {
+    const drop = card("B", "4");
+    const winCard = card("R", "5");
+    const s = table([[drop, winCard], [card("Y", "1")], [card("Y", "2")]], {
+      playedPile: [R7],
+      drawPile: [card("G", "9")],
+      discardPile: [],
+      reshuffles: 2,
+      skills: ["spade-1", null, null],
+      revealed: [true, false, false],
+    });
+    const used = applyAction(s, { type: "activateSkill", seat: 0, effectKey: "1", cardIds: [drop.id] }, ctx());
+    expect(used.rejected).toBeUndefined();
+    expect(stalemate(used.state.board!)).toBe(true);
+    // 仍在 turnStart、回合未交接 → 不提前结束
+    expect(used.state.phase).toBe("turnStart");
+    expect(used.events.some((e) => e.type === "gameEnded")).toBe(false);
+
+    // 本回合打出剩余红 5 后仍无法获胜（手里还有刚摸的绿 9），交回合时才判平局
+    const handOff = applyAction(used.state, { type: "playCards", seat: 0, cardIds: [winCard.id] }, ctx());
+    expect(handOff.state.phase).toBe("finished");
+    expect(handOff.state.board!.winner).toBeUndefined();
+    expect(handOff.events.at(-1)).toEqual({ type: "gameEnded", public: { reason: "deck_exhausted" } });
   });
 });
 

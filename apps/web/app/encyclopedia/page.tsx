@@ -1,79 +1,75 @@
-import Link from "next/link";
-import { CREED, CREED_FOOTNOTE, SUITS, allSkills } from "@/lib/skills";
-import { Emphasis } from "@/components/emphasis";
-import "./encyclopedia.css";
+"use client";
 
-// 纯静态：没有 "use client"，展开靠原生 <details>，所以这条路由零客户端 JS。
-export const metadata = { title: "玩家百科 · ROFT-DLC" };
+import { useState } from "react";
+import Link from "next/link";
+import { allSkills, SUITS, type Suit } from "@roft/client-core";
+import { EnvBackdrop } from "@/components/cartoon/EnvBackdrop";
+import { NakedSkillPopup } from "@/components/cartoon/NakedSkillPopup";
+import { SkillCard } from "@/components/cartoon/SkillCard";
 
 export default function EncyclopediaPage() {
+  const [filter, setFilter] = useState<"all" | Suit>("all");
+  const [inspectId, setInspectId] = useState<string | null>(null);
+  const skills = allSkills();
+  const visible = filter === "all" ? skills : skills.filter((s) => s.suit === filter);
+
   return (
-    <>
-      <header className="topbar">
-        <Link href="/">← 大厅</Link>
-        <b>玩家百科</b>
-        <span className="hint">v4.1</span>
+    <div className="screen-shell">
+      <EnvBackdrop />
+
+      <header className="hud-bar">
+        <div className="hud-group">
+          <Link className="icon-btn" href="/">
+            ‹ 大厅
+          </Link>
+        </div>
+        <span className="room-pill">共 {skills.length} 枚技能</span>
       </header>
 
-      <main className="wrap stack">
-        <div className="head">
-          <p className="eyebrow">由规则知识库生成</p>
-          <h1>怎么玩，技能怎么算</h1>
-          <p>这里的每一条都跟桌上生效的规则同源。规则改了，这页也会跟着改。</p>
+      <main className="gallery-main">
+        <h1 className="art-title" style={{ textAlign: "center", fontSize: "clamp(34px, 7vw, 54px)" }}>
+          技能图鉴
+        </h1>
+
+        <div className="suit-filter" role="tablist" aria-label="按花色筛选">
+          <button
+            type="button"
+            className={`btn btn--sm ${filter === "all" ? "btn--gold" : "btn--ghost"}`}
+            onClick={() => setFilter("all")}
+          >
+            全部
+          </button>
+          {SUITS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className={`btn btn--sm ${filter === s.id ? "btn--gold" : "btn--ghost"}`}
+              onClick={() => setFilter(s.id)}
+            >
+              {s.sigil} {s.name}
+            </button>
+          ))}
         </div>
 
-        <section className="panel creed">
-          <p className="eyebrow">四句总则</p>
-          <ol>
-            {CREED.map((line) => (
-              <li key={line}>{line}</li>
-            ))}
-          </ol>
-          <p className="footnote">
-            {CREED_FOOTNOTE.text}
-            <span className="dim">{CREED_FOOTNOTE.aside}</span>
-          </p>
-        </section>
-
-        <nav className="anchors" aria-label="按花色跳转">
-          {SUITS.map((s) => (
-            <a href={`#${s.id}`} key={s.id}>
-              <span className="sigil">{s.sigil}</span>
-              {s.name}
-            </a>
+        <div className="gallery-grid">
+          {visible.map((skill) => (
+            <button
+              key={skill.id}
+              type="button"
+              onClick={() => setInspectId(skill.id)}
+              style={{ cursor: "pointer", textAlign: "left" }}
+            >
+              <SkillCard skillId={skill.id} />
+            </button>
           ))}
-        </nav>
-
-        {SUITS.map((suit) => {
-          const skills = allSkills().filter((s) => s.suit === suit.id);
-          return (
-            <section className="suit" id={suit.id} key={suit.id}>
-              <h2>
-                <span className="sigil">{suit.sigil}</span>
-                {suit.name}
-                <span className="count">{skills.length} 个</span>
-              </h2>
-              <hr className="rail" />
-              <div className="skills">
-                {skills.map((s) => (
-                  <article className="skill" key={s.id}>
-                    <div className="name">
-                      <span className="sigil">{s.sigil}</span>
-                      <h3>{s.name}</h3>
-                      <span className="kind">{s.kind}</span>
-                    </div>
-                    <p className="l0"><Emphasis text={s.l0} /></p>
-                    <details>
-                      <summary>细则</summary>
-                      <p><Emphasis text={s.l1} /></p>
-                    </details>
-                  </article>
-                ))}
-              </div>
-            </section>
-          );
-        })}
+        </div>
       </main>
-    </>
+
+      <NakedSkillPopup
+        open={inspectId !== null}
+        skillId={inspectId}
+        onClose={() => setInspectId(null)}
+      />
+    </div>
   );
 }

@@ -7,9 +7,10 @@
  * ② 打出「转」获异；吃下时**可选**弃 N 枚，每枚 L2 −1；超时默认弃 0
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions } from "../../src/index.ts";
+import { applyAction, legalActions, topWindow } from "../../src/index.ts";
 import { windowIdOf } from "../../src/legal.ts";
 import { card, ctx, ctxAfter, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 import type { Action, Board, GameState } from "../../src/types.ts";
 
 const R7 = card("R", "7");
@@ -25,7 +26,7 @@ const CHAIN = {
   total: 6,
 };
 
-const opened = (over: Partial<Board> = {}, seats = 3): GameState => {
+const opened = (over: BoardPatch = {}, seats = 3): GameState => {
   const hands = Array.from({ length: seats }, (_x, i) => [card("Y", String(i + 1) as "1")]);
   const s = table(hands, {
     playedPile: [R7],
@@ -39,18 +40,21 @@ const opened = (over: Partial<Board> = {}, seats = 3): GameState => {
   return {
     ...s,
     phase: "play",
-    pendingWindow: {
-      type: "punishStack",
+    resolutionStack: [{
+      kind: "window",
+      windowType: "punishStack",
       actors: [1],
       deadline: "2026-07-28T12:00:30.000Z",
       defaultChoice: "accept",
       resume: "play",
-    },
+      publicContext: { total: s.board!.punish!.total },
+      privateContext: {},
+    }],
   };
 };
 
 /** 座位 1 亮着异议的标准局面。`marks` 给「异」的余额。 */
-const withDissent = (marks = 0, over: Partial<Board> = {}, seats = 3) =>
+const withDissent = (marks = 0, over: BoardPatch = {}, seats = 3) =>
   opened({
     skills: Array.from({ length: seats }, (_x, i) => (i === 1 ? "heart-8" : null)),
     marks: Array.from({ length: seats }, (_x, i): Record<string, number> => (i === 1 && marks ? { 异: marks } : {})),
@@ -70,7 +74,7 @@ describe("异议①：反转方向 + 跳过自己 → 链原样反弹给上家",
     const s = withDissent();
     const r = respond(s, 1, "dissent");
     expect(r.rejected).toBeUndefined();
-    expect(r.state.pendingWindow?.actors).toEqual([0]);
+    expect(topWindow(r.state)?.actors).toEqual([0]);
     // 段与贡献总和原样传过去——异议免的是「我吃」，不是把那两张从链上拿走
     expect(r.state.board!.punish).toEqual(CHAIN);
     expect(r.state.board!.hands[1]).toHaveLength(1);
@@ -82,7 +86,7 @@ describe("异议①：反转方向 + 跳过自己 → 链原样反弹给上家",
 
   it("四人局照样反弹给上家：反转后座位 1 的下家就是座位 0", () => {
     const r = respond(withDissent(0, {}, 4), 1, "dissent");
-    expect(r.state.pendingWindow?.actors).toEqual([0]);
+    expect(topWindow(r.state)?.actors).toEqual([0]);
   });
 
   it("不占 01-V7 的主动条（在别人的回合触发，没有回合可占）", () => {
@@ -105,9 +109,10 @@ describe("异议①：整局一次（01-S15 / usedOnce）", () => {
     // 反弹到座位 0 的窗口里，座位 0 没有异议，本来就没这一项
     expect(choicesOf(first, 0)).not.toContain("dissent");
     // 让链再走回座位 1：座位 0 叠一张 +4，反转后的下家又是座位 1
-    const s2 = {
+    const top = topWindow(first)!;
+    const s2: GameState = {
       ...first,
-      pendingWindow: { ...first.pendingWindow!, actors: [1] },
+      resolutionStack: [{ ...top, actors: [1] }],
     };
     expect(choicesOf(s2, 1)).not.toContain("dissent");
     expect(respond(s2, 1, "dissent").rejected?.reason).toBe("skill_unavailable");

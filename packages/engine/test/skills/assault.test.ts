@@ -1,17 +1,18 @@
 // 强袭♦1：①打出 +2/+4 时掷骰定这一张的倍率；②任何人掷骰后可重掷同数量一次并采用你的结果。
 // 规则：04 ♦1（2026-07-30 补齐的倍率算法）、01-R1（三面骰 0/1/2）、01-P6/P11、06-Q34、06-Q40。
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions, projectView } from "../../src/index.ts";
+import { applyAction, legalActions, projectView, runResolutionStack, topWindow, topWindowOf } from "../../src/index.ts";
 import { publicRoll, rollWithTakeover } from "../../src/actions/dice.ts";
 import { loadSkills } from "../../src/skills/registry.ts";
 import { card, ctx, lcg, roll, table } from "../helpers.ts";
+import type { BoardPatch } from "../helpers.ts";
 import type { Action, Board, Card, GameState } from "../../src/types.ts";
 
 const R7 = card("R", "7");
 const LATER = "2026-07-28T12:00:31.000Z";
 
 /** 3 人局：座位 0 持强袭并已亮出（V3），手里有一张红 +2。 */
-const seated = (over: Partial<Board> = {}, hands?: Card[][]) =>
+const seated = (over: BoardPatch = {}, hands?: Card[][]) =>
   table(hands ?? [[card("R", "+2"), card("R", "1")], [card("Y", "+2"), card(null, "+4")], [card("Y", "2")]], {
     skills: ["diamond-1", null, null],
     revealed: [true, false, false],
@@ -19,14 +20,15 @@ const seated = (over: Partial<Board> = {}, hands?: Card[][]) =>
     ...over,
   });
 
-const wid = (s: GameState) => `w${s.version}:${s.pendingWindow!.type}`;
+const wid = (s: GameState) => `w${s.version}:${topWindow(s)!.windowType}`;
 const play = (s: GameState, seat: number, id: string, extra: Record<string, unknown> = {}, rng = roll(2)) =>
   applyAction(s, { type: "playCards", seat, cardIds: [id], ...extra } as Action, ctx(rng));
 const respond = (s: GameState, seat: number, choice: string, rng = roll(0)) =>
   applyAction(s, { type: "respond", seat, windowId: wid(s), choice }, ctx(rng));
 
-/** 座位 0 带旗标打出红 +2，骰子掷出 `n`。返回接管窗口挂着的那一步。 */
-const assaulted = (n: number, s = seated()) => play(s, 0, s.board!.hands[0][0].id, { useAssault: true }, roll(n));
+/** 座位 0 带强袭修饰打出红 +2，骰子掷出 `n`。返回接管窗口挂着的那一步。 */
+const assaulted = (n: number, s = seated()) =>
+  play(s, 0, s.board!.hands[0][0].id, { modifiers: ["assault_dice"] }, roll(n));
 
 // ---------------------------------------------------------------- ① 倍率
 
@@ -46,7 +48,7 @@ describe("强袭① 掷骰定倍率", () => {
   it("+4 掷 2 → 贡献 8", () => {
     const p4 = card(null, "+4");
     const s = seated({}, [[p4, card("R", "1")], [card(null, "+4")], [card("Y", "2")]]);
-    const rolled = play(s, 0, p4.id, { useAssault: true, chosenColor: "G" }, roll(2));
+    const rolled = play(s, 0, p4.id, { modifiers: ["assault_dice"], chosenColor: "G" }, roll(2));
     expect(respond(rolled.state, 0, "pass").state.board!.punish!.total).toBe(8);
   });
 
@@ -54,7 +56,7 @@ describe("强袭① 掷骰定倍率", () => {
     const settled = respond(assaulted(0).state, 0, "pass").state;
     expect(settled.board!.punish!.segments).toEqual([{ seat: 0, face: "+2", draw: 0, color: "R" }]);
     expect(settled.board!.punish!.total).toBe(0);
-    expect(settled.pendingWindow!.type).toBe("punishStack");
+    expect(topWindow(settled)!.windowType).toBe("punishStack");
   });
 
   // 2026-07-31 裁定（02 §7 L5）：恩惠的「至少 1」是**减免的下限**，不是保底。
@@ -89,15 +91,20 @@ describe("强袭① 掷骰定倍率", () => {
   it("摸到的 +2 也能改掷骰打（U1 那条路同样给出这条动作）", () => {
     const drawn = card("R", "+2");
     const s = seated({ drawnPlayable: drawn }, [[drawn], [card("Y", "3")], [card("Y", "2")]]);
-    expect(legalActions(s, 0)).toContainEqual({ type: "playCards", seat: 0, cardIds: [drawn.id], useAssault: true });
+    expect(legalActions(s, 0)).toContainEqual({
+      type: "playCards",
+      seat: 0,
+      cardIds: [drawn.id],
+      modifiers: ["assault_dice"],
+    });
   });
 
-  it("不带 useAssault 就按面值进链，一颗骰子都不掷", () => {
+  it("不带 assault_dice 修饰就按面值进链，一颗骰子都不掷", () => {
     const s = seated();
     const r = play(s, 0, s.board!.hands[0][0].id);
     expect(r.events.some((e) => e.type === "diceRolled")).toBe(false);
     expect(r.state.board!.punish!.segments).toEqual([{ seat: 0, face: "+2", draw: 2, color: "R" }]);
-    expect(r.state.pendingWindow!.type).toBe("punishStack");
+    expect(topWindow(r.state)!.windowType).toBe("punishStack");
   });
 
   it("V3：没亮出还带旗标 → 拒，局面一点没动", () => {
@@ -109,12 +116,31 @@ describe("强袭① 掷骰定倍率", () => {
 
   it("旗标只对自己打出的 +2/+4 有意义：数字牌带旗标 → 拒", () => {
     const s = seated();
-    expect(play(s, 0, s.board!.hands[0][1].id, { useAssault: true }).rejected?.reason).toBe("assault_unavailable");
+    expect(play(s, 0, s.board!.hands[0][1].id, { modifiers: ["assault_dice"] }).rejected?.reason).toBe("assault_unavailable");
   });
 
-  it("01-P9：被封印的强袭掷不了（`sealable` 缺席 = 可封）", () => {
-    const sealed = seated({ statuses: [["封印"], [], []] });
-    expect(assaulted(2, sealed).rejected?.reason).toBe("assault_unavailable");
+  it("01-P9 + P14：被封印的强袭在叠链时（非链首不解封）掷不了；链首打出 +2 则先解封再照常掷", () => {
+    // 叠链（b.punish 非空）不触发 01-P14 解封 → 封印生效，assault_dice 被拒
+    const stacking = table(
+      [[card("R", "+2"), card("R", "1")], [card("Y", "+2")], [card("Y", "2")]],
+      {
+        skills: ["diamond-1", null, null],
+        revealed: [true, false, false],
+        playedPile: [R7],
+        statuses: [[{ id: "封印", bySeat: 2 }], [], []],
+        punish: { initiator: 2, segments: [{ seat: 2, face: "+2", draw: 2, color: "R" }], total: 2 },
+      },
+      { phase: "play" },
+    );
+    expect(assaulted(2, stacking).rejected?.reason).toBe("assault_unavailable");
+    expect(legalActions(stacking, 0).some((a) => a.type === "playCards" && a.modifiers?.includes("assault_dice"))).toBe(false);
+
+    // 链首（!b.punish）打出 +2 → 01-P14「打出即解除，这条惩罚链里自己的技能已恢复可用」
+    const sealed = seated({ statuses: [[{ id: "封印", bySeat: 2 }], [], []] });
+    const initiated = assaulted(2, sealed);
+    expect(initiated.rejected).toBeUndefined();
+    expect(initiated.events[0]).toEqual({ type: "sealLifted", public: { seat: 0, reason: "initiated" } });
+    expect(initiated.state.board!.statuses[0]).toEqual([]);
   });
 
   it("叠链时照样能掷（04：链首或叠链皆可）", () => {
@@ -122,8 +148,8 @@ describe("强袭① 掷骰定倍率", () => {
     const s = seated({ skills: [null, "diamond-1", null], revealed: [false, true, false] });
     const opened = play(s, 0, s.board!.hands[0][0].id).state;
     const stacked = respond(opened, 1, "stack").state;
-    const rolled = play(stacked, 1, stacked.board!.hands[1][1].id, { useAssault: true, chosenColor: "G" }, roll(2));
-    expect(rolled.state.pendingWindow!.type).toBe("diceTakeover");
+    const rolled = play(stacked, 1, stacked.board!.hands[1][1].id, { modifiers: ["assault_dice"], chosenColor: "G" }, roll(2));
+    expect(topWindow(rolled.state)!.windowType).toBe("diceTakeover");
     const settled = respond(rolled.state, 1, "pass").state;
     expect(settled.board!.punish!.segments).toEqual([
       { seat: 0, face: "+2", draw: 2, color: "R" },
@@ -156,7 +182,7 @@ describe("强袭② 掷骰接管", () => {
     const r = applyAction(rolled, { type: "claimTimeout", seat: 1, windowId: wid(rolled) }, ctx(lcg(1), LATER));
     expect(r.rejected).toBeUndefined();
     expect(r.state.board!.punish!.total).toBe(2);
-    expect(r.state.pendingDice).toBeUndefined();
+    expect(topWindowOf(r.state, "diceTakeover")).toBeUndefined();
   });
 
   it("同一次掷骰只能被接管一次：窗口已关，旧 id 是 stale_window", () => {
@@ -170,13 +196,16 @@ describe("强袭② 掷骰接管", () => {
 
   it("接管窗口关掉后挂起的骰子也没了", () => {
     const rolled = assaulted(2).state;
-    expect(rolled.pendingDice).toEqual({
+    const w = topWindowOf(rolled, "diceTakeover")!;
+    expect(w.publicContext).toEqual({
       seat: 0,
       reason: "assault-multiplier",
       values: [2],
+    });
+    expect(w.privateContext).toEqual({
       resume: { kind: "assault", seat: 0, face: "+2" },
     });
-    expect(respond(rolled, 0, "pass").state.pendingDice).toBeUndefined();
+    expect(topWindowOf(respond(rolled, 0, "pass").state, "diceTakeover")).toBeUndefined();
   });
 
   it("窗口里只认 takeover / pass", () => {
@@ -193,14 +222,16 @@ describe("强袭② 掷骰接管", () => {
     const s = seated({ currentSeat: 2 });
     const pending: GameState = {
       ...s,
-      pendingDice: { seat: 2, reason: "nightlord-steal", values: [2, 2], resume: { kind: "assault", seat: 2, face: "+2" } },
-      pendingWindow: {
-        type: "diceTakeover",
+      resolutionStack: [{
+        kind: "window",
+        windowType: "diceTakeover",
         actors: [0],
         deadline: "2026-07-28T12:00:30.000Z",
         defaultChoice: "pass",
         resume: "play",
-      },
+        publicContext: { seat: 2, reason: "nightlord-steal", values: [2, 2] },
+        privateContext: { resume: { kind: "assault", seat: 2, face: "+2" } },
+      }],
     };
     const r = respond(pending, 0, "takeover", roll(1, 1));
     expect(r.rejected).toBeUndefined();
@@ -216,10 +247,14 @@ describe("强袭② 掷骰接管", () => {
   it("没有强袭在场就不开窗口，动作一气呵成（版本只 +1）", () => {
     const s = seated({ skills: [null, null, null], revealed: [false, false, false] });
     const b = s.board!;
-    const r = rollWithTakeover(s, b, 1, "nightlord-steal", 1, { kind: "assault", seat: 1, face: "+2" }, ctx(roll(2)));
+    const c = ctx(roll(2));
+    const r = runResolutionStack(
+      rollWithTakeover(s, b, 1, "nightlord-steal", 1, { kind: "assault", seat: 1, face: "+2" }, c),
+      c,
+    );
     expect(r.state.version).toBe(s.version + 1);
-    expect(r.state.pendingDice).toBeUndefined();
-    expect(r.state.pendingWindow!.type).toBe("punishStack");
+    expect(topWindowOf(r.state, "diceTakeover")).toBeUndefined();
+    expect(topWindow(r.state)!.windowType).toBe("punishStack");
     expect(r.events.map((e) => e.type)).toEqual(["diceRolled", "punishWindowOpened"]);
   });
 });
@@ -233,25 +268,25 @@ describe("强袭的次数账与 legalActions", () => {
     expect(respond(rolled.state, 0, "takeover").state.board!.activatedThisTurn).toEqual([false, false, false]);
   });
 
-  it("打 +2/+4 时多出一条带 useAssault 的动作，数字牌没有", () => {
+  it("打 +2/+4 时多出一条带 assault_dice 修饰的动作，数字牌没有", () => {
     const s = seated();
     const [p2, r1] = s.board!.hands[0];
     const acts = legalActions(s, 0).filter((a) => a.type === "playCards");
-    expect(acts).toContainEqual({ type: "playCards", seat: 0, cardIds: [p2.id], useAssault: true });
+    expect(acts).toContainEqual({ type: "playCards", seat: 0, cardIds: [p2.id], modifiers: ["assault_dice"] });
     expect(acts).toContainEqual({ type: "playCards", seat: 0, cardIds: [p2.id] });
     expect(acts.filter((a) => a.cardIds[0] === r1.id)).toEqual([{ type: "playCards", seat: 0, cardIds: [r1.id] }]);
   });
 
   it("没亮出就没有那条动作（V3）", () => {
     const hidden = seated({ revealed: [false, false, false] });
-    expect(legalActions(hidden, 0).some((a) => a.type === "playCards" && a.useAssault)).toBe(false);
+    expect(legalActions(hidden, 0).some((a) => a.type === "playCards" && a.modifiers?.includes("assault_dice"))).toBe(false);
   });
 
   it("惩罚轮里叠链的选项也带上它", () => {
     const s = seated({ skills: [null, "diamond-1", null], revealed: [false, true, false] });
     const opened = play(s, 0, s.board!.hands[0][0].id).state;
     const stacked = respond(opened, 1, "stack").state;
-    expect(legalActions(stacked, 1).some((a) => a.type === "playCards" && a.useAssault)).toBe(true);
+    expect(legalActions(stacked, 1).some((a) => a.type === "playCards" && a.modifiers?.includes("assault_dice"))).toBe(true);
   });
 
   it("接管窗口只给 actors 两个选择", () => {
