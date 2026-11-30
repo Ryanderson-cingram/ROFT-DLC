@@ -142,15 +142,27 @@ async function ensureSupabaseSession(preferredName?: string): Promise<AuthSessio
     Boolean(preferredName && preferredName.trim().length > 0) &&
     normalizeUsername(preferredName) !== username;
 
-  if (!username || wantUpdate) {
+  if (!username) {
     const nextName = normalizeUsername(
       preferredName ?? (typeof session.user.user_metadata?.username === "string" ? session.user.user_metadata.username : undefined),
     );
-    const { error: upsertErr } = await supabase
+    // 0010_bots.sql 将 profiles 收窄为列级授权：authenticated 仅拥有 INSERT (id, username) 与 UPDATE (username)。
+    // 必须使用 ignoreDuplicates: true（ON CONFLICT DO NOTHING），避免 PostgREST 生成 DO UPDATE SET id = ... 触发 42501。
+    const { error: insertErr } = await supabase
       .from("profiles")
-      .upsert({ id: uid, username: nextName }, { onConflict: "id" });
-    if (upsertErr) {
-      throw new Error(`初始化玩家档案失败：${upsertErr.message}`);
+      .upsert({ id: uid, username: nextName }, { onConflict: "id", ignoreDuplicates: true });
+    if (insertErr) {
+      throw new Error(`初始化玩家档案失败：${insertErr.message}`);
+    }
+    username = nextName;
+  } else if (wantUpdate) {
+    const nextName = normalizeUsername(preferredName);
+    const { error: updateErr } = await supabase
+      .from("profiles")
+      .update({ username: nextName })
+      .eq("id", uid);
+    if (updateErr) {
+      throw new Error(`更新玩家昵称失败：${updateErr.message}`);
     }
     username = nextName;
   }
