@@ -1,91 +1,244 @@
-/* 源：design/mockups/login.html 的 <style>。
-   与设计稿的差异只有一处：设计稿用 `body[data-state]` 一次显示一块面板（静态稿的
-   状态切换器），真实产品里哪一步该出由 React 的 `step`/`mode` 决定，所以
-   `.step` / `.pane--*` 那几条只留在设计稿里。 */
+/* ==========================================================================
+   登录 & 重置密码（新卡通紫金体系 · 严格基于 @roft/design-tokens）
+   ========================================================================== */
 
-/* ---- 登录：一张转着的式盘当底，牌摊在盘心 ---- */
-
-/* 天：两圈反向转的式盘。fixed 铺满，压在内容之下（z-index:-1 与 .ambience 同一档）。
-   两圈方向相反才看得出「在转」——同向的话像整块背景在漂。
-   动画在 prefers-reduced-motion 下由 globals.css 末尾那条统一关掉，静止的两圈盘照旧成立。 */
-.sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
-/* globals 里的 .plate 是 position:absolute 但不给 inset；这里显式 inset:0 + margin:auto 居中，
-   不依赖父级的 place-items（绝对定位子元素的静态位置在各引擎里不完全一致）。 */
-.sky .plate { inset: 0; margin: auto; }
-.plate--outer { width: min(680px, 132vw); opacity: 0.55; animation: plate-turn 150s linear infinite; }
-.plate--inner { width: min(380px, 74vw); opacity: 0.8; animation: plate-turn 96s linear infinite reverse; }
-@keyframes plate-turn { to { transform: rotate(360deg); } }
-
-.login { display: grid; place-items: center; min-height: 100svh; padding: var(--sp-4) var(--sp-3); }
-.login__in { width: 100%; max-width: 420px; text-align: center; }
-
-/* 牌摊在盘心：与大厅同一副扇形，逐张发出来（@keyframes deal 在 globals.css 里） */
-.login .cardfan { display: flex; justify-content: center; height: 104px; margin-bottom: var(--sp-4); }
-.login .cardfan .card {
-  --card-w: 62px; --card-h: 93px;
-  margin: 0 -8px; transform-origin: 50% 120%;
-  animation: deal 0.42s ease-out backwards;
+.auth-main {
+  flex: 1;
+  width: min(100% - 28px, 440px);
+  margin-left: auto;
+  margin-right: auto;
+  padding: 24px 0 max(32px, env(safe-area-inset-bottom));
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
 }
-.login .cardfan .card:nth-child(1) { transform: rotate(-14deg) translateY(6px); animation-delay: 0s; }
-.login .cardfan .card:nth-child(2) { transform: rotate(-7deg) translateY(1px); animation-delay: 0.06s; }
-.login .cardfan .card:nth-child(3) { transform: rotate(0deg) translateY(-3px); animation-delay: 0.12s; }
-.login .cardfan .card:nth-child(4) { transform: rotate(7deg) translateY(1px); animation-delay: 0.18s; }
-.login .cardfan .card:nth-child(5) { transform: rotate(14deg) translateY(6px); animation-delay: 0.24s; }
 
-.login h1 { margin-top: var(--sp-2); font-size: clamp(26px, 8vw, 34px); }
-.login .hint { margin: var(--sp-2) 0 0; }
-.login .panel { margin-top: var(--sp-4); text-align: left; }
-/* `.tabs` 本体在 globals.css（共享组件）；这里只把它顶到面板上沿——
-   登录/注册是这块面板的两副面孔，不是面板里的一段内容。 */
-.login .tabs { margin-top: 0; }
-.login .tabs button { padding: 0 var(--sp-2); font-size: 15px; }
-
-.field-label { display: block; margin: var(--sp-3) 0 var(--sp-1); font-size: 13px; color: var(--text-secondary); }
-/* 标签行右边挂一个次要动作（忘记密码）：与标签同一条基线，不另占一行 */
-.field-line { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-2); }
-.field-line .field-label { margin-bottom: var(--sp-1); }
-/* 长得像链接的按钮：动作是 JS 的（发信 / 退出），语义上不是导航，所以不能用 <a> */
-.linkish {
-  border: 0; background: none; padding: 0;
-  color: var(--piao); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer;
+.auth-fan {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  height: 92px;
+  margin-bottom: 2px;
 }
-.linkish:disabled { color: var(--text-muted); cursor: not-allowed; }
-.warn-line { margin: var(--sp-2) 0 0; font-size: 13px; color: var(--warn); }
-.field {
+
+.auth-fan .play-card {
+  --cw: 56px;
+  margin-left: -10px;
+  margin-right: -10px;
+  transform-origin: 50% 115%;
+  animation: auth-card-deal 380ms var(--ease-pop) backwards;
+}
+
+.auth-fan .play-card:nth-child(1) { transform: rotate(-18deg) translateY(10px); animation-delay: 0ms; }
+.auth-fan .play-card:nth-child(2) { transform: rotate(-9deg) translateY(3px); animation-delay: 45ms; }
+.auth-fan .play-card:nth-child(3) { z-index: 3; transform: rotate(0deg) translateY(-4px); animation-delay: 90ms; }
+.auth-fan .play-card:nth-child(4) { z-index: 2; transform: rotate(9deg) translateY(3px); animation-delay: 135ms; }
+.auth-fan .play-card:nth-child(5) { transform: rotate(18deg) translateY(10px); animation-delay: 180ms; }
+
+@keyframes auth-card-deal {
+  from { opacity: 0; transform: translateY(20px) scale(0.84); }
+}
+
+.auth-head {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+}
+
+.auth-head .art-title {
+  font-size: clamp(32px, 7.5vw, 44px);
+}
+
+.auth-sub {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-soft);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.auth-card {
   width: 100%;
-  min-height: 52px;
-  padding: 0 var(--sp-3);
-  border: 1px solid var(--brass-dim);
-  border-radius: var(--radius-card);
-  background: var(--surface-sunken);
-  color: var(--text-primary);
-  font: inherit;
-  font-size: 17px;
+  padding: 20px 18px;
+  border-radius: 22px;
+  background: linear-gradient(160deg, rgba(50, 34, 96, 0.94), rgba(24, 16, 54, 0.96));
+  border: 2.5px solid rgba(255, 216, 102, 0.48);
+  box-shadow: 0 7px 0 #0c0820, 0 18px 34px rgba(5, 3, 18, 0.6);
+  display: grid;
+  gap: 14px;
 }
-.field::placeholder { color: #5c6862; }
-.field:focus { border-color: var(--piao); }
-/* 昵称那一步只有一个框，放大一档当主角 */
-.field--big { min-height: 56px; font-size: 20px; }
 
-/* 密码框：显示/隐藏贴在框内右缘，输入区让出它的宽度 */
-.field-pw { position: relative; }
-.field-pw .field { padding-right: 62px; }
-.field-pw button {
-  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-  min-height: 40px; padding: 0 10px;
-  border: 0; border-radius: var(--radius-card);
-  background: transparent; color: var(--text-secondary);
-  font: inherit; font-size: 13px; cursor: pointer;
+.auth-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: rgba(16, 10, 38, 0.85);
+  border: 1.5px solid rgba(182, 158, 232, 0.35);
 }
-.field-pw button:hover { color: var(--piao); }
 
-.login .btn--block { margin-top: var(--sp-4); }
-.login .err { margin: var(--sp-3) 0 0; font-size: 13px; color: var(--danger-text); }
-.login .foot { margin: var(--sp-3) 0 0; font-size: 12px; color: var(--text-muted); text-align: center; }
-.login .foot .linkish { font-size: 12px; }
+.auth-tabs button {
+  height: 40px;
+  border-radius: 10px;
+  font-size: 14.5px;
+  font-weight: 900;
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, transform var(--dur-fast) var(--ease-pop);
+}
 
-@media (max-width: 640px) {
-  .login .cardfan { height: 92px; }
-  .login .cardfan .card { --card-w: 54px; --card-h: 81px; }
-  .field { min-height: 48px; font-size: 16px; }
+.auth-tabs button[aria-pressed="true"] {
+  background: linear-gradient(180deg, var(--indigo), var(--indigo-lo));
+  color: var(--gold-hi);
+  box-shadow: 0 3px 0 #1e104c;
+}
+
+.auth-field-group {
+  display: grid;
+  gap: 6px;
+}
+
+.auth-label-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.auth-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-soft);
+}
+
+.auth-link-btn {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--gold-hi);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.auth-link-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.auth-input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 13px;
+  border: 2px solid rgba(196, 174, 244, 0.42);
+  background: #140e30;
+  color: var(--ink-light);
+  font-size: 15.5px;
+  font-weight: 700;
+  transition: border-color var(--dur-fast) ease, box-shadow var(--dur-fast) ease;
+}
+
+.auth-input::placeholder {
+  color: rgba(216, 206, 240, 0.42);
+  font-weight: 600;
+}
+
+.auth-input:focus {
+  outline: none;
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(255, 210, 77, 0.22);
+}
+
+.auth-input--big {
+  min-height: 54px;
+  font-size: 19px;
+  font-weight: 900;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+
+.auth-pw-wrap {
+  position: relative;
+}
+
+.auth-pw-wrap .auth-input {
+  padding-right: 64px;
+}
+
+.auth-pw-toggle {
+  position: absolute;
+  right: 6px;
+  top: 50%;
+  transform: translateY(-50%);
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.auth-pw-toggle:hover {
+  color: var(--gold-hi);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.auth-warn {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--gold-hi);
+}
+
+.auth-alert {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 59, 92, 0.16);
+  border: 1.5px solid rgba(255, 59, 92, 0.65);
+  color: #ffc2ce;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.auth-notice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 210, 77, 0.14);
+  border: 1.5px solid rgba(255, 210, 77, 0.55);
+  color: var(--gold-hi);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+
+.auth-foot {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px 14px;
+  font-size: 12.5px;
+  color: rgba(216, 206, 240, 0.78);
+  text-align: center;
+}
+
+.auth-foot a {
+  color: var(--gold-hi);
+  font-weight: 800;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+  .auth-fan { height: 78px; }
+  .auth-fan .play-card { --cw: 48px; }
+  .auth-card { padding: 18px 14px; border-radius: 18px; }
 }

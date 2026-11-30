@@ -11,7 +11,13 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
   const { code: rawCode } = use(params);
   const code = rawCode.toUpperCase();
   const router = useRouter();
-  const { store, state, authError } = useRoomGameStore(code);
+  const { store, state, authError, authRequired } = useRoomGameStore(code);
+
+  useEffect(() => {
+    if (authRequired) {
+      router.replace(`/login?next=${encodeURIComponent(`/game/${code}`)}`);
+    }
+  }, [authRequired, code, router]);
 
   // 房主重开回等候室时自动跳转
   useEffect(() => {

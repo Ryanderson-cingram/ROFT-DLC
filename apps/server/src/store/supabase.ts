@@ -33,7 +33,9 @@ function newRoomCode(): string {
   return out;
 }
 
-/** 使用现有 Supabase Auth 校验客户端 JWT（零迁移复用现有账号体系）。 */
+/**
+ * 使用现有 Supabase Auth 校验客户端 JWT（仅放行正式注册且已建档账号，拒绝匿名会话与未取名半成品账号）。
+ */
 export function createSupabaseAuthVerifier(supabaseUrl: string, serviceRoleKey: string): AuthVerifier {
   const svc = createClient(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -41,19 +43,17 @@ export function createSupabaseAuthVerifier(supabaseUrl: string, serviceRoleKey: 
   return async (token: string): Promise<AuthUser | null> => {
     const { data, error } = await svc.auth.getUser(token);
     if (error || !data.user) return null;
+    if (data.user.is_anonymous) return null;
     const { data: profile } = await svc
       .from("profiles")
       .select("username, is_bot")
       .eq("id", data.user.id)
       .maybeSingle();
-    const username =
-      (profile?.username as string | undefined) ||
-      (typeof data.user.user_metadata?.username === "string" ? data.user.user_metadata.username : null) ||
-      `玩家-${data.user.id.slice(0, 6)}`;
+    if (!profile?.username) return null;
     return {
       id: data.user.id,
-      username,
-      isBot: Boolean(profile?.is_bot),
+      username: String(profile.username),
+      isBot: Boolean(profile.is_bot),
     };
   };
 }

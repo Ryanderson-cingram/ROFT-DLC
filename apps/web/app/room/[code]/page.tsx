@@ -1,21 +1,28 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { SEAT_AVATAR_GRADIENTS } from "@roft/design-tokens";
 import { EnvBackdrop } from "@/components/cartoon/EnvBackdrop";
-import { useRoomGameStore } from "@/lib/game-client";
+import { hasSupabaseConfig, useRoomGameStore } from "@/lib/game-client";
 
 export default function RoomPage({ params }: { params: Promise<{ code: string }> }) {
   const { code: rawCode } = use(params);
   const code = rawCode.toUpperCase();
   const router = useRouter();
-  const { store, state, authError } = useRoomGameStore(code);
+  const { store, state, authError, authRequired } = useRoomGameStore(code);
   const [copied, setCopied] = useState(false);
 
   const room = state?.room;
   const members = state?.members ?? [];
   const youUserId = state?.user?.id;
+
+  useEffect(() => {
+    if (authRequired) {
+      router.replace(`/login?next=${encodeURIComponent(`/room/${code}`)}`);
+    }
+  }, [authRequired, code, router]);
 
   // 开局或终局自动切入牌桌/结算页
   useEffect(() => {
@@ -113,7 +120,19 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
                 >
                   {m.username.slice(0, 1)}
                 </span>
-                <strong>{m.username}</strong>
+                {!m.isBot && hasSupabaseConfig() ? (
+                  <Link
+                    href={`/profile/${m.userId}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ fontWeight: 900, textDecoration: "underline", textUnderlineOffset: 3 }}
+                    title={`查看 ${m.username} 的命盘`}
+                  >
+                    {m.username}
+                  </Link>
+                ) : (
+                  <strong>{m.username}</strong>
+                )}
                 <span className="seat-state">
                   {m.isBot ? "AI 就绪" : m.ready ? "已准备" : "未准备"}
                 </span>

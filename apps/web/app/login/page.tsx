@@ -1,23 +1,23 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { EnvBackdrop } from "@/components/cartoon/EnvBackdrop";
+import { UnoCard } from "@/components/cartoon/UnoCard";
 import { authMessage } from "@/lib/auth-copy";
+import { hasSupabaseConfig } from "@/lib/game-client";
 import { safeNext } from "@/lib/safe-next";
 import { createClient } from "@/lib/supabase/client";
 import "./login.css";
 
 /**
- * 两步：先拿到会话（邮箱 + 密码），再确保有名字。
- *
- * 「取名」是**独立的一步**而不是注册表单里的第三个框：大厅那边
- * 「有会话、没 profile」也会打回这里（`app/page.tsx` 的 `if (!profile) redirect`），
- * 那种人已经登录了，再给他看一遍邮箱密码框是没道理的。所以进门先 `getUser()`
- * 问一句到底在哪一步——这也是注册完直接落到取名的那条路。
+ * 正式账号两步入席：
+ * 1. `auth`：邮箱 + 密码登录或注册（已彻底关闭匿名登录，发现历史残留匿名会话自动清理）；
+ * 2. `name`：首次入席设定 2–24 字牌桌昵称（遵循 `0010_bots.sql` 列级权限，仅用 `ignoreDuplicates: true` 建档）。
  */
-type Step = "checking" | "auth" | "name";
+type Step = "checking" | "auth" | "name" | "local";
 
-/** config.toml 的 `auth.minimum_password_length`。前端先拦一道，省一个来回。 */
 const MIN_PW = 6;
 
 export default function LoginPage() {
@@ -37,16 +37,8 @@ export default function LoginPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  /**
-   * 登录完该去哪。房间页把人踢回登录时会带上 `?next=/room/KX7Q2M`——不接住的话，
-   * 别人发来的房间链接在「没登录」的人手里就退化成一次大厅之旅，房间码得再要一遍。
-   *
-   * 用 `window.location` 而不是 `useSearchParams()`：后者会把这一页拖出静态预渲染
-   * （得整页包一层 <Suspense>），而这里只需要开局读一次，不需要跟着 URL 变。
-   */
   const nextRef = useRef("/");
 
-  /** 有会话之后的岔路。有名字就走（busy 不放，页面正在跳）。 */
   const routeByProfile = useCallback(
     async (userId: string) => {
       const { data } = await createClient()
@@ -67,9 +59,22 @@ export default function LoginPage() {
 
   useEffect(() => {
     nextRef.current = safeNext(new URLSearchParams(window.location.search).get("next"));
+    if (!hasSupabaseConfig()) {
+      setStep("local");
+      return;
+    }
+
     (async () => {
-      const { data } = await createClient().auth.getUser();
+      const supabase = createClient();
+      const { data } = await supabase.auth.getUser();
       if (!data.user) {
+        setStep("auth");
+        return;
+      }
+      // 历史残留匿名会话自动退出，强制切换为正式账号登录
+      if (data.user.is_anonymous) {
+        await supabase.auth.signOut();
+        setNotice("匿名体验已关闭，请登录或注册正式账号以保存你的命盘战绩。");
         setStep("auth");
         return;
       }
@@ -81,42 +86,40 @@ export default function LoginPage() {
     e.preventDefault();
     const mail = email.trim();
     if (!mail.includes("@") || password.length < MIN_PW) {
-      setError(`邮箱填完整，密码至少 ${MIN_PW} 位。`);
+      setError(`请填写完整邮箱，且密码至少 ${MIN_PW} 位。`);
       return;
     }
     setBusy(true);
     setError(null);
     setNotice(null);
+
+    const supabase = createClient();
     const { data, error: authError } =
       mode === "signin"
-        ? await createClient().auth.signInWithPassword({ email: mail, password })
-        : await createClient().auth.signUp({ email: mail, password });
+        ? await supabase.auth.signInWithPassword({ email: mail, password })
+        : await supabase.auth.signUp({ email: mail, password });
+
     if (authError) {
       setBusy(false);
       setError(authMessage(authError));
       return;
     }
-    // 开了邮箱确认时 signUp 不发会话（邮箱已被占用时也走这条，故意不告诉你占没占）
+
+    // 若后台开启了邮箱验证，signUp 不立即签发会话（保持兜底兼容）
     if (!data.session) {
       setBusy(false);
       setMode("signin");
       setPassword("");
-      setNotice(`确认邮件发到 ${mail} 了，点完链接回来登录。`);
+      setNotice(`确认邮件已发至 ${mail}，点完验证链接后回来登录即可。`);
       return;
     }
     await routeByProfile(data.session.user.id);
   }
 
-  /**
-   * 忘记密码：把重设链接发到邮箱，落点是 `/auth/reset`。
-   *
-   * 无论这个邮箱注册过没有，回话都一样——「发出去了」。Supabase 本身也不报
-   * 「查无此人」，前端更不该自己加一条：那等于给外人一个查号台。
-   */
   async function sendReset() {
     const mail = email.trim();
     if (!mail.includes("@")) {
-      setError("先把邮箱填上，我把重设链接发过去。");
+      setError("请先填上你的邮箱，我会把重设密码链接发过去。");
       return;
     }
     setBusy(true);
@@ -130,35 +133,36 @@ export default function LoginPage() {
       setError(authMessage(resetError));
       return;
     }
-    setNotice(`重设密码的链接发到 ${mail} 了（这个邮箱注册过的话）。链接要在同一个浏览器里打开。`);
+    setNotice(`重设链接已发至 ${mail}（如该邮箱已注册）。请在当前浏览器打开邮件里的链接。`);
   }
 
   async function submitName(e: React.FormEvent) {
     e.preventDefault();
     const username = name.trim();
-    // profiles.username 的 check 约束是 2–24 字；先在这里拦，别让「凛」撞 500。
     if (username.length < 2 || username.length > 24) {
-      setError("昵称要 2–24 个字。单字太短了，加一个字吧。");
+      setError("昵称需要 2–24 个字。");
       return;
     }
     setBusy(true);
     setError(null);
-    const { data: auth } = await createClient().auth.getUser();
-    if (!auth.user) {
+
+    const supabase = createClient();
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user || auth.user.is_anonymous) {
       setBusy(false);
       setStep("auth");
-      setError("登录状态过期了，重新登录一次。");
+      setError("登录状态已过期，请重新登录。");
       return;
     }
-    // `ignoreDuplicates` 不是可有可无：默认的 upsert 生成 `ON CONFLICT DO UPDATE SET id = …`，
-    // 而 0010 只给了玩家 `username` 一列的 UPDATE 权限（`is_bot` 是权限位）→ 新用户起名直接 42501。
-    // DO NOTHING 只要 insert 权限；双击 / 第二个标签页已经建过档时也不报错（名字以先到的为准）。
-    const { error: profileError } = await createClient()
+
+    // 遵循 0010_bots.sql 列级权限：建档必须用 ignoreDuplicates: true（ON CONFLICT DO NOTHING）
+    const { error: profileError } = await supabase
       .from("profiles")
-      .upsert({ id: auth.user.id, username }, { ignoreDuplicates: true });
+      .upsert({ id: auth.user.id, username }, { onConflict: "id", ignoreDuplicates: true });
+
     if (profileError) {
       setBusy(false);
-      setError("这个昵称存不下来：" + profileError.message);
+      setError("保存昵称失败：" + profileError.message);
       return;
     }
     router.replace(nextRef.current);
@@ -183,49 +187,89 @@ export default function LoginPage() {
   const signup = mode === "signup";
 
   return (
-    <>
-      {/* 签名母题：两圈反向缓转的式盘，纯装饰 */}
-      <div className="sky" aria-hidden="true">
-        <span className="plate plate--outer" />
-        <span className="plate plate--inner" />
-      </div>
+    <div className="screen-shell">
+      <EnvBackdrop />
 
-      <main className="login">
-        <div className="login__in">
-          <div className="cardfan" aria-hidden="true">
-            <span className="card" data-color="green" data-face="7" />
-            <span className="card" data-color="yellow" data-face="+2" />
-            <span className="card" data-color="wild" data-face="+4" />
-            <span className="card" data-color="red" data-face="停" />
-            <span className="card" data-color="blue" data-face="3" />
-          </div>
-          <p className="eyebrow">ROFT-DLC · 诸神降临 4.1</p>
+      <main className="auth-main">
+        <div className="auth-fan" aria-hidden="true">
+          <UnoCard demoSpec={{ color: "G", face: "7" }} />
+          <UnoCard demoSpec={{ color: "Y", face: "+2" }} />
+          <UnoCard demoSpec={{ color: "W", face: "+4" }} />
+          <UnoCard demoSpec={{ color: "R", face: "skip" }} />
+          <UnoCard demoSpec={{ color: "B", face: "3" }} />
+        </div>
 
-          {step === "checking" && <p className="hint">正在确认登录状态…</p>}
+        <div className="auth-head">
+          <span className="badge-pill">ROFT-DLC · 诸神降临 4.1</span>
 
-          {step === "auth" && (
+          {step === "checking" ? (
             <>
-              <h1>{signup ? "开个账号" : "回到牌桌"}</h1>
-              <p className="hint">
-                {signup ? `一个邮箱、一个密码（至少 ${MIN_PW} 位）。` : "邮箱和密码，进门就落座。"}
+              <h1 className="art-title">入席确认</h1>
+              <p className="auth-sub">正在核对登录状态…</p>
+            </>
+          ) : null}
+
+          {step === "local" ? (
+            <>
+              <h1 className="art-title">本地开发模式</h1>
+              <p className="auth-sub">当前未配置云端 Supabase，可直接进入大厅使用本地调试会话。</p>
+            </>
+          ) : null}
+
+          {step === "auth" ? (
+            <>
+              <h1 className="art-title">{signup ? "开个账号" : "回到牌桌"}</h1>
+              <p className="auth-sub">
+                {signup
+                  ? `一个邮箱 + 密码（至少 ${MIN_PW} 位），注册完取个昵称即可入座。`
+                  : "登录后自动同步你的命盘战绩、连胜纪录与封泥成就。"}
               </p>
+            </>
+          ) : null}
 
-              <form className="panel" onSubmit={submitAuth}>
-                <div className="tabs">
-                  <button type="button" aria-pressed={!signup} onClick={() => switchMode("signin")}>
-                    登录
-                  </button>
-                  <button type="button" aria-pressed={signup} onClick={() => switchMode("signup")}>
-                    注册
-                  </button>
-                </div>
+          {step === "name" ? (
+            <>
+              <h1 className="art-title">先取个名字</h1>
+              <p className="auth-sub">同桌牌友与榜单都会通过这个昵称认出你。</p>
+            </>
+          ) : null}
+        </div>
 
-                <label className="field-label" htmlFor={emailId}>
+        {step === "local" ? (
+          <div className="auth-card">
+            <Link className="btn btn--gold" href="/" style={{ width: "100%" }}>
+              直接进入大厅 ›
+            </Link>
+          </div>
+        ) : null}
+
+        {step === "auth" ? (
+          <>
+            <form className="auth-card" onSubmit={(e) => void submitAuth(e)}>
+              <div className="auth-tabs" role="tablist" aria-label="账号方式">
+                <button
+                  type="button"
+                  aria-pressed={!signup}
+                  onClick={() => switchMode("signin")}
+                >
+                  登录
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={signup}
+                  onClick={() => switchMode("signup")}
+                >
+                  注册
+                </button>
+              </div>
+
+              <div className="auth-field-group">
+                <label className="auth-label" htmlFor={emailId}>
                   邮箱
                 </label>
                 <input
                   id={emailId}
-                  className="field"
+                  className="auth-input"
                   type="email"
                   inputMode="email"
                   autoComplete="email"
@@ -236,74 +280,87 @@ export default function LoginPage() {
                   spellCheck={false}
                   autoFocus
                 />
+              </div>
 
-                <div className="field-line">
-                  <label className="field-label" htmlFor={pwId}>
+              <div className="auth-field-group">
+                <div className="auth-label-row">
+                  <label className="auth-label" htmlFor={pwId}>
                     密码
                   </label>
-                  {!signup && (
-                    <button type="button" className="linkish" onClick={sendReset} disabled={busy}>
+                  {!signup ? (
+                    <button
+                      type="button"
+                      className="auth-link-btn"
+                      onClick={() => void sendReset()}
+                      disabled={busy}
+                    >
                       忘记密码？
                     </button>
-                  )}
+                  ) : null}
                 </div>
-                <div className="field-pw">
+                <div className="auth-pw-wrap">
                   <input
                     id={pwId}
-                    className="field"
+                    className="auth-input"
                     type={showPw ? "text" : "password"}
                     autoComplete={signup ? "new-password" : "current-password"}
                     required
                     minLength={MIN_PW}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    // 大写锁定是密码框最常见的一种「我明明没打错」。只在密码框上探，
-                    // 键盘事件才拿得到 getModifierState——别处问不出来。
                     onKeyUp={(e) => setCaps(e.getModifierState("CapsLock"))}
                     onBlur={() => setCaps(false)}
                     placeholder={`至少 ${MIN_PW} 位`}
                   />
-                  <button type="button" aria-pressed={showPw} onClick={() => setShowPw(!showPw)}>
+                  <button
+                    type="button"
+                    className="auth-pw-toggle"
+                    aria-pressed={showPw}
+                    onClick={() => setShowPw(!showPw)}
+                  >
                     {showPw ? "隐藏" : "显示"}
                   </button>
                 </div>
-                {caps && (
-                  <p className="warn-line" role="status">
-                    大写锁定开着。
+                {caps ? (
+                  <p className="auth-warn" role="status">
+                    当前大写锁定（Caps Lock）已开启
                   </p>
-                )}
+                ) : null}
+              </div>
 
-                {error && (
-                  <p className="err" role="alert">
-                    {error}
-                  </p>
-                )}
-                {notice && (
-                  <p className="hint" role="status">
-                    {notice}
-                  </p>
-                )}
+              {error ? (
+                <p className="auth-alert" role="alert">
+                  {error}
+                </p>
+              ) : null}
+              {notice ? (
+                <p className="auth-notice" role="status">
+                  {notice}
+                </p>
+              ) : null}
 
-                <button className="btn btn--primary btn--block" disabled={busy}>
-                  {busy ? "进桌中…" : signup ? "注册并入席" : "进入大厅"}
-                </button>
-              </form>
-              <p className="foot">私房局。邮箱只用来登录，不会收到任何邮件。</p>
-            </>
-          )}
+              <button type="submit" className="btn btn--gold" style={{ width: "100%" }} disabled={busy}>
+                {busy ? "进桌中…" : signup ? "注册并入席 ›" : "进入大厅 ›"}
+              </button>
+            </form>
 
-          {step === "name" && (
-            <>
-              <h1>先取个名字</h1>
-              <p className="hint">同桌的人靠这个认出你。</p>
+            <p className="auth-foot">
+              <span>私房局 · 邮箱仅用于登录，不发营销邮件</span>
+              <Link href="/encyclopedia">先看技能图鉴 ›</Link>
+            </p>
+          </>
+        ) : null}
 
-              <form className="panel" onSubmit={submitName}>
-                <label className="field-label" htmlFor={nickId}>
-                  昵称（2–24 个字）
+        {step === "name" ? (
+          <>
+            <form className="auth-card" onSubmit={(e) => void submitName(e)}>
+              <div className="auth-field-group">
+                <label className="auth-label" htmlFor={nickId}>
+                  牌桌昵称（2–24 个字）
                 </label>
                 <input
                   id={nickId}
-                  className="field field--big"
+                  className="auth-input auth-input--big"
                   type="text"
                   required
                   minLength={2}
@@ -315,25 +372,28 @@ export default function LoginPage() {
                   spellCheck={false}
                   autoFocus
                 />
-                {error && (
-                  <p className="err" role="alert">
-                    {error}
-                  </p>
-                )}
-                <button className="btn btn--primary btn--block" disabled={busy}>
-                  {busy ? "进桌中…" : "进入大厅"}
-                </button>
-              </form>
-              <p className="foot">
-                不是你的账号？
-                <button type="button" className="linkish" onClick={signOut}>
-                  退出登录
-                </button>
-              </p>
-            </>
-          )}
-        </div>
+              </div>
+
+              {error ? (
+                <p className="auth-alert" role="alert">
+                  {error}
+                </p>
+              ) : null}
+
+              <button type="submit" className="btn btn--gold" style={{ width: "100%" }} disabled={busy}>
+                {busy ? "建档中…" : "确认昵称，进入大厅 ›"}
+              </button>
+            </form>
+
+            <p className="auth-foot">
+              <span>不是你的账号？</span>
+              <button type="button" className="auth-link-btn" onClick={() => void signOut()}>
+                退出登录
+              </button>
+            </p>
+          </>
+        ) : null}
       </main>
-    </>
+    </div>
   );
 }

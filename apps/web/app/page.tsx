@@ -5,47 +5,66 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { RulePack } from "@roft/engine";
 import { skillArtBackgroundStyle } from "@roft/design-tokens";
+import { BottomNav } from "@/components/cartoon/BottomNav";
 import { EnvBackdrop } from "@/components/cartoon/EnvBackdrop";
 import { UnoCard } from "@/components/cartoon/UnoCard";
 import {
+  AuthRequiredError,
   createRoomViaGateway,
-  loadActiveNickname,
+  hasSupabaseConfig,
+  loadActiveProfile,
   previewRoomViaGateway,
+  signOutSession,
   updateNickname,
+  type ActiveProfile,
 } from "@/lib/game-client";
 
 export default function LobbyPage() {
   const router = useRouter();
+  const isCloudAuth = hasSupabaseConfig();
   const [rulePack, setRulePack] = useState<RulePack>("base");
-  const [nickname, setNickname] = useState("阿凛");
+  const [profile, setProfile] = useState<ActiveProfile | null>(null);
+  const [authChecked, setAuthChecked] = useState(!isCloudAuth);
   const [joinOpen, setJoinOpen] = useState(false);
   const [nameOpen, setNameOpen] = useState(false);
-  const [nameDraft, setNameDraft] = useState("阿凛");
+  const [nameDraft, setNameDraft] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    void loadActiveNickname().then((saved) => {
-      if (active && saved) {
-        setNickname(saved);
-        setNameDraft(saved);
+    void loadActiveProfile().then((loaded) => {
+      if (!active) return;
+      if (isCloudAuth && !loaded) {
+        router.replace("/login");
+        return;
       }
+      setProfile(loaded);
+      setNameDraft(loaded?.username ?? "");
+      setAuthChecked(true);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [isCloudAuth, router]);
 
   const handleCreateRoom = async () => {
     setBusy(true);
     setErrorText(null);
     try {
-      const created = await createRoomViaGateway(rulePack, nickname);
-      setNickname(created.session.user.username);
+      const created = await createRoomViaGateway(rulePack);
+      setProfile({
+        id: created.session.user.id,
+        username: created.session.user.username,
+        kind: created.session.kind,
+      });
       router.push(`/room/${created.code}`);
     } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        router.replace("/login");
+        return;
+      }
       setErrorText(err instanceof Error ? err.message : "创建房间失败，请检查游戏服务是否启动");
     } finally {
       setBusy(false);
@@ -77,46 +96,85 @@ export default function LobbyPage() {
   };
 
   const handleSaveName = async () => {
-    const next = nameDraft.trim().slice(0, 16);
+    const next = nameDraft.trim().slice(0, 24);
     if (next.length < 2) return;
     setBusy(true);
     setErrorText(null);
     try {
       const session = await updateNickname(next);
-      setNickname(session.user.username);
+      setProfile({ id: session.user.id, username: session.user.username, kind: session.kind });
       setNameOpen(false);
     } catch (err) {
+      if (err instanceof AuthRequiredError) {
+        router.replace("/login");
+        return;
+      }
       setErrorText(err instanceof Error ? err.message : "修改昵称失败");
     } finally {
       setBusy(false);
     }
   };
 
+  const handleSignOut = async () => {
+    setBusy(true);
+    try {
+      await signOutSession();
+      router.replace("/login");
+      router.refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const displayName = profile?.username ?? (isCloudAuth ? "载入中…" : "本地玩家");
+
   return (
     <div className="screen-shell">
       <EnvBackdrop />
 
       <header className="hud-bar">
-        <button
-          type="button"
-          className="profile-pill"
-          onClick={() => {
-            setNameDraft(nickname);
-            setNameOpen(true);
-          }}
-        >
-          <span
-            className="avatar"
-            style={skillArtBackgroundStyle("spade-1", "avatar") ?? undefined}
-            aria-hidden="true"
-          />
-          <strong>{nickname}</strong>
-        </button>
+        {isCloudAuth ? (
+          <Link className="profile-pill" href={profile ? `/profile/${profile.id}` : "/profile"}>
+            <span
+              className="avatar"
+              style={skillArtBackgroundStyle("spade-1", "avatar") ?? undefined}
+              aria-hidden="true"
+            />
+            <strong>{displayName}</strong>
+          </Link>
+        ) : (
+          <button
+            type="button"
+            className="profile-pill"
+            onClick={() => {
+              setNameDraft(profile?.username ?? "");
+              setNameOpen(true);
+            }}
+          >
+            <span
+              className="avatar"
+              style={skillArtBackgroundStyle("spade-1", "avatar") ?? undefined}
+              aria-hidden="true"
+            />
+            <strong>{displayName}</strong>
+          </button>
+        )}
 
         <div className="hud-group">
-          <Link className="icon-btn icon-btn--square" href="/encyclopedia" aria-label="技能图鉴">
-            ♠
-          </Link>
+          {isCloudAuth ? (
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={busy}
+              onClick={() => void handleSignOut()}
+            >
+              退出
+            </button>
+          ) : (
+            <Link className="icon-btn icon-btn--square" href="/encyclopedia" aria-label="技能图鉴">
+              ♠
+            </Link>
+          )}
         </div>
       </header>
 
@@ -182,7 +240,7 @@ export default function LobbyPage() {
           <button
             type="button"
             className="btn btn--gold"
-            disabled={busy}
+            disabled={busy || !authChecked}
             onClick={() => void handleCreateRoom()}
           >
             {busy ? "创建中…" : "创建房间 ›"}
@@ -190,6 +248,7 @@ export default function LobbyPage() {
           <button
             type="button"
             className="btn btn--indigo"
+            disabled={!authChecked}
             onClick={() => {
               setErrorText(null);
               setJoinOpen(true);
@@ -206,14 +265,7 @@ export default function LobbyPage() {
         ) : null}
       </main>
 
-      <nav className="bottom-nav" aria-label="主导航">
-        <Link className="nav-item is-current" href="/">
-          <b>◆</b>大厅
-        </Link>
-        <Link className="nav-item" href="/encyclopedia">
-          <b>♠</b>技能图鉴
-        </Link>
-      </nav>
+      <BottomNav current="lobby" />
 
       {joinOpen ? (
         <div className="modal-layer" onClick={() => setJoinOpen(false)}>
@@ -266,7 +318,7 @@ export default function LobbyPage() {
         <div className="modal-layer" onClick={() => setNameOpen(false)}>
           <div className="modal-card" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
             <div className="modal-head">
-              <h2>修改昵称</h2>
+              <h2>修改本地昵称</h2>
               <button
                 type="button"
                 className="icon-btn icon-btn--square"
@@ -280,10 +332,10 @@ export default function LobbyPage() {
               className="name-input"
               type="text"
               minLength={2}
-              maxLength={16}
+              maxLength={24}
               value={nameDraft}
               onChange={(e) => setNameDraft(e.target.value)}
-              placeholder="输入牌桌昵称（2–16 字）"
+              placeholder="输入牌桌昵称（2–24 字）"
             />
             <button
               type="button"

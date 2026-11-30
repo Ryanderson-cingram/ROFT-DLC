@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import type { ClientSnapshot } from "@roft/engine";
 import { SEAT_AVATAR_GRADIENTS, skillArtBackgroundStyle } from "@roft/design-tokens";
 import { EnvBackdrop } from "./EnvBackdrop";
@@ -103,6 +104,9 @@ export function ResultView({
               等待房主重开…
             </span>
           )}
+          <Link className="btn btn--indigo" href="/profile" style={{ width: "100%" }}>
+            查看个人命盘 ›
+          </Link>
           <button type="button" className="btn btn--ghost" onClick={onExit}>
             返回大厅
           </button>

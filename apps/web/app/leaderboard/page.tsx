@@ -1,108 +1,141 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { BottomNav } from "@/components/cartoon/BottomNav";
+import { EnvBackdrop } from "@/components/cartoon/EnvBackdrop";
 import { createClient } from "@/lib/supabase/server";
 import "./leaderboard.css";
 
-export const metadata = { title: "榜单 · ROFT-DLC" };
+export const dynamic = "force-dynamic";
+export const metadata = { title: "荣誉榜单 · ROFT-DLC" };
 
-/** `leaderboards()` 的一条榜（migration 0008）。整条榜没人上就**整格缺席**，不是空数组。 */
 interface Board {
   total: number;
   rows: { userId: string; name: string; value: number; games: number; rank: number }[];
   mine: { rank: number; value: number } | null;
 }
 
-/**
- * 三条榜，排序键就是 `player_stats` 里的一格（spec §6：不做合成分数）。
- * 名次与门槛都在 SQL 里算完，这一页只管画。
- */
 const BOARDS = [
   {
     key: "winRate",
-    name: "胜率",
-    hint: "满 50 局才上榜",
+    name: "生涯胜率",
+    hint: "满 50 局上榜",
     fmt: (v: number) => `${(v * 100).toFixed(1)}%`,
-    /** 胜率榜的第二行小字：分母有多大，胜率才有多可信。 */
     sub: (games: number) => `${games} 局`,
   },
-  { key: "caught", name: "抓漏喊", hint: "抓到别人漏喊 UNO 的次数", fmt: (v: number) => `${v} 次` },
-  { key: "streak", name: "最长连胜", hint: "生涯最长的一串", fmt: (v: number) => `${v} 连` },
+  { key: "caught", name: "抓漏喊 UNO", hint: "抓到漏喊次数", fmt: (v: number) => `${v} 次` },
+  { key: "streak", name: "最长连胜", hint: "历史最高连胜", fmt: (v: number) => `${v} 连` },
 ] as const;
 
 export default async function LeaderboardPage() {
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
+    return (
+      <div className="screen-shell">
+        <EnvBackdrop />
+        <header className="hud-bar">
+          <Link className="icon-btn" href="/">
+            ‹ 大厅
+          </Link>
+          <span className="room-pill">本地开发模式</span>
+        </header>
+        <main className="lobby-main">
+          <div className="modal-card" style={{ textAlign: "center", display: "grid", gap: 12 }}>
+            <h1 className="art-title" style={{ fontSize: 28 }}>
+              荣誉榜单
+            </h1>
+            <p style={{ margin: 0, color: "var(--ink-soft)", fontSize: 14, lineHeight: 1.6 }}>
+              当前为本地无数据库模式，排行榜数据在接入云端 Supabase 账号后自动统计。
+            </p>
+            <Link className="btn btn--gold" href="/">
+              返回大厅
+            </Link>
+          </div>
+        </main>
+        <BottomNav current="leaderboard" />
+      </div>
+    );
+  }
+
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
-  if (!auth?.claims) redirect("/login");
+  const claims = auth?.claims as { sub?: string; is_anonymous?: boolean } | undefined;
+  if (!claims?.sub || claims.is_anonymous) {
+    redirect("/login?next=/leaderboard");
+  }
 
-  // 一次 RPC 拿三条榜 + 我在每条榜上的名次（PostgREST 按 jsonb 排序是按文本排的，见 0008）
   const { data } = await supabase.rpc("leaderboards");
   const boards = (data ?? {}) as Partial<Record<(typeof BOARDS)[number]["key"], Board>>;
-  const me = auth.claims.sub;
+  const me = claims.sub;
 
   return (
-    <>
-      <header className="topbar">
-        <div className="brand">
-          <b>ROFT</b>
-          <span>诸神降临 4.1</span>
+    <div className="screen-shell">
+      <EnvBackdrop />
+
+      <header className="hud-bar">
+        <div className="hud-group">
+          <Link className="icon-btn" href="/">
+            ‹ 大厅
+          </Link>
         </div>
-        <Link className="btn btn--ghost" href="/">← 大厅</Link>
+        <Link className="room-pill" href="/profile">
+          ◎ 我的命盘
+        </Link>
       </header>
 
-      <main className="lb">
-        <section className="lb__head">
-          <p className="eyebrow">榜单</p>
-          <h1>谁在这一桌上面</h1>
-          {/* 存量玩家没有历史数据（spec §7④），一上来三条榜多半都是空的——说清楚，
-              免得看起来像坏了 */}
-          <p className="hint">
-            统计从每一局的终局那一刻沉淀下来，只算这套系统上线之后的对局。榜上每个数都能自己验算：
-            排序键就是命盘里的那一格，没有天梯分。
+      <main className="lb-main">
+        <section className="lb-head">
+          <span className="badge-pill">诸神降临 4.1 · 荣誉榜单</span>
+          <h1 className="art-title">谁在牌桌之巅</h1>
+          <p className="lb-sub">
+            按全真人对局的真实统计排序，每项成绩皆可与个人命盘逐一核对。点选任意牌友即可查看他的命盘与封泥。
           </p>
         </section>
 
-        <div className="lb__grid">
+        <div className="lb-grid">
           {BOARDS.map((b) => {
             const board = boards[b.key];
             const rows = board?.rows ?? [];
             return (
-              <section key={b.key} className="lb__board panel">
-                <div className="lb__top">
+              <section key={b.key} className="lb-board">
+                <div className="lb-top">
                   <h2>{b.name}</h2>
-                  <span className="hint">{b.hint}</span>
+                  <span>{b.hint}</span>
                 </div>
 
-                {rows.length === 0 ?
-                  <p className="hint lb__empty">还没有人上这条榜。</p>
-                : <ol className="lb__rows">
+                {rows.length === 0 ? (
+                  <p className="lb-empty">还没有人登上这条榜，打完真人对局来占榜首吧。</p>
+                ) : (
+                  <ol className="lb-rows">
                     {rows.map((r) => (
-                      <li key={r.userId} className="lb__row" data-me={r.userId === me ? "" : undefined}>
-                        <span className="lb__rk">{r.rank}</span>
-                        <Link className="lb__nm" href={`/profile/${r.userId}`}>
+                      <li key={r.userId} className="lb-row" data-me={r.userId === me ? "" : undefined}>
+                        <span className="lb-rk">{r.rank}</span>
+                        <Link className="lb-nm" href={`/profile/${r.userId}`}>
                           {r.name}
                         </Link>
-                        <span className="lb__v">
+                        <span className="lb-v">
                           {b.fmt(r.value)}
-                          {"sub" in b && <small>{b.sub(r.games)}</small>}
+                          {"sub" in b ? <small>{b.sub(r.games)}</small> : null}
                         </span>
                       </li>
                     ))}
                   </ol>
-                }
+                )}
 
-                {/* 「我排第几」：榜上前 100 之外的人，这一行是他们唯一看得到自己的地方 */}
-                <p className="lb__me">
-                  {board?.mine ?
+                <p className="lb-me">
+                  {board?.mine ? (
                     <>
-                      你第 <b>{board.mine.rank}</b> / {board.total}（{b.fmt(board.mine.value)}）
+                      你排第 <b>{board.mine.rank}</b> / {board.total}（{b.fmt(board.mine.value)}）
                     </>
-                  : "你还没上这条榜。"}
+                  ) : (
+                    "你尚未登上这条榜。"
+                  )}
                 </p>
               </section>
             );
           })}
         </div>
       </main>
-    </>
+
+      <BottomNav current="leaderboard" />
+    </div>
   );
 }

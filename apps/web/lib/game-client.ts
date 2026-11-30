@@ -16,10 +16,35 @@ export interface AuthSession {
   kind: "guest" | "supabase";
 }
 
+export interface ActiveProfile {
+  id: string;
+  username: string;
+  kind: "guest" | "supabase";
+}
+
+export type AuthRequiredReason = "unauthenticated" | "anonymous_disabled" | "profile_incomplete";
+
+/** 需要跳转到 `/login` 完成正式账号登录或首次取名时抛出的强类型错误。 */
+export class AuthRequiredError extends Error {
+  readonly reason: AuthRequiredReason;
+
+  constructor(reason: AuthRequiredReason) {
+    super(
+      reason === "profile_incomplete"
+        ? "请先完成牌桌昵称设置"
+        : reason === "anonymous_disabled"
+          ? "匿名登录已关闭，请登录正式账号"
+          : "请先登录账号",
+    );
+    this.name = "AuthRequiredError";
+    this.reason = reason;
+  }
+}
+
 const STORAGE_KEY = "roft_guest_session_v1";
 const DEFAULT_NICKNAMES = ["阿凛", "阿柴", "小满", "老白", "青霜", "墨影", "星野", "南风"];
 
-/** 判断前端是否配置了云端 Supabase 环境变量（配置时优先走 Supabase Auth + 匿名登录）。 */
+/** 判断前端是否配置了云端 Supabase 环境变量（配置时强制走正式账号登录体系）。 */
 export function hasSupabaseConfig(): boolean {
   return Boolean(
     process.env.NEXT_PUBLIC_SUPABASE_URL?.trim() &&
@@ -29,7 +54,7 @@ export function hasSupabaseConfig(): boolean {
 
 /** 规范化昵称以满足 `public.profiles` 的 `char_length(username) between 2 and 24` 约束。 */
 export function normalizeUsername(raw?: string): string {
-  const cleaned = (raw ?? "").trim().replace(/[\r\n\t:]/g, "").slice(0, 16);
+  const cleaned = (raw ?? "").trim().replace(/[\r\n\t:]/g, "").slice(0, 24);
   if (cleaned.length >= 2) return cleaned;
   if (cleaned.length === 1) return `玩家${cleaned}`;
   const pick = DEFAULT_NICKNAMES[Math.floor(Math.random() * DEFAULT_NICKNAMES.length)];
@@ -72,6 +97,15 @@ export function saveStoredSession(session: AuthSession): void {
   }
 }
 
+export function clearStoredSession(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 async function safeFetch(url: string, init?: RequestInit): Promise<Response> {
   try {
     return await fetch(url, init);
@@ -89,7 +123,7 @@ export async function issueGuestSession(username?: string): Promise<AuthSession>
     body: JSON.stringify(username ? { username } : {}),
   });
   if (!res.ok) {
-    throw new Error(`游客登录失败 (${res.status})`);
+    throw new Error(`本地游客登录失败 (${res.status})`);
   }
   const data = (await res.json()) as { token: string; user: { id: string; username: string } };
   const session: AuthSession = { token: data.token, user: data.user, kind: "guest" };
@@ -98,73 +132,63 @@ export async function issueGuestSession(username?: string): Promise<AuthSession>
 }
 
 /**
- * 云端模式（已配置 Supabase）：
- * 1. 优先复用已有 Supabase 登录态（兼容 `/login` 注册账号与之前的匿名账号）；
- * 2. 未登录时自动触发 Supabase 匿名登录（`signInAnonymously`），拿到真实 UUID + JWT；
- * 3. 自动确保 `public.profiles` 中存在合规记录（2–24 字符），与 `SupabaseRoomStore` 外键 100% 兼容。
+ * 云端正式账号会话校验（已关闭匿名登录）：
+ * 1. 无会话 → 抛 `AuthRequiredError("unauthenticated")`；
+ * 2. 历史残留匿名会话（`is_anonymous`）→ 清理退出并抛 `AuthRequiredError("anonymous_disabled")`；
+ * 3. 已登录但尚未在 `/login` 完成取名建档 → 抛 `AuthRequiredError("profile_incomplete")`；
+ * 4. 仅在显式调用 `updateNickname` 时走列级授权 `UPDATE (username)` 更新昵称。
  */
-async function ensureSupabaseSession(preferredName?: string): Promise<AuthSession> {
+async function ensureSupabaseSession(renameTo?: string): Promise<AuthSession> {
   const supabase = createSupabaseBrowserClient();
   let {
     data: { session },
   } = await supabase.auth.getSession();
 
-  // 即将过期或缺失时尝试刷新一次
   if (session && session.expires_at && session.expires_at * 1000 - Date.now() < 60_000) {
     const refreshed = await supabase.auth.refreshSession();
     if (refreshed.data.session) session = refreshed.data.session;
   }
 
   if (!session) {
-    const fallbackName = normalizeUsername(preferredName);
-    const { data, error } = await supabase.auth.signInAnonymously({
-      options: { data: { username: fallbackName } },
-    });
-    if (error || !data.session) {
-      const msg = error?.message ?? "";
-      if (/anonymous/i.test(msg)) {
-        throw new Error("云端 Supabase 尚未开启匿名登录（Anonymous Sign-Ins），请先开启或前往 /login 登录");
-      }
-      throw new Error(`账号登录失败：${msg || "无法建立会话"}`);
-    }
-    session = data.session;
+    throw new AuthRequiredError("unauthenticated");
+  }
+
+  if (session.user.is_anonymous) {
+    await supabase.auth.signOut();
+    throw new AuthRequiredError("anonymous_disabled");
   }
 
   const uid = session.user.id;
-  const { data: profile } = await supabase
+  const { data: profile, error: profileReadErr } = await supabase
     .from("profiles")
     .select("username")
     .eq("id", uid)
     .maybeSingle();
 
-  let username = (profile?.username as string | undefined) ?? "";
-  const wantUpdate =
-    Boolean(preferredName && preferredName.trim().length > 0) &&
-    normalizeUsername(preferredName) !== username;
+  if (profileReadErr) {
+    throw new Error(`读取玩家档案失败：${profileReadErr.message}`);
+  }
 
+  let username = (profile?.username as string | undefined) ?? "";
   if (!username) {
-    const nextName = normalizeUsername(
-      preferredName ?? (typeof session.user.user_metadata?.username === "string" ? session.user.user_metadata.username : undefined),
-    );
-    // 0010_bots.sql 将 profiles 收窄为列级授权：authenticated 仅拥有 INSERT (id, username) 与 UPDATE (username)。
-    // 必须使用 ignoreDuplicates: true（ON CONFLICT DO NOTHING），避免 PostgREST 生成 DO UPDATE SET id = ... 触发 42501。
-    const { error: insertErr } = await supabase
-      .from("profiles")
-      .upsert({ id: uid, username: nextName }, { onConflict: "id", ignoreDuplicates: true });
-    if (insertErr) {
-      throw new Error(`初始化玩家档案失败：${insertErr.message}`);
+    throw new AuthRequiredError("profile_incomplete");
+  }
+
+  if (renameTo !== undefined) {
+    const nextName = renameTo.trim();
+    if (nextName.length < 2 || nextName.length > 24) {
+      throw new Error("昵称需要 2–24 个字");
     }
-    username = nextName;
-  } else if (wantUpdate) {
-    const nextName = normalizeUsername(preferredName);
-    const { error: updateErr } = await supabase
-      .from("profiles")
-      .update({ username: nextName })
-      .eq("id", uid);
-    if (updateErr) {
-      throw new Error(`更新玩家昵称失败：${updateErr.message}`);
+    if (nextName !== username) {
+      const { error: updateErr } = await supabase
+        .from("profiles")
+        .update({ username: nextName })
+        .eq("id", uid);
+      if (updateErr) {
+        throw new Error(`更新玩家昵称失败：${updateErr.message}`);
+      }
+      username = nextName;
     }
-    username = nextName;
   }
 
   return {
@@ -174,70 +198,68 @@ async function ensureSupabaseSession(preferredName?: string): Promise<AuthSessio
   };
 }
 
-/** 读取当前已存在的登录昵称（大厅首屏展示用，不主动触发匿名注册）。 */
-export async function loadActiveNickname(): Promise<string | null> {
+/** 读取当前已登录且已建档的玩家概要（大厅与导航栏展示用，绝不触发匿名注册）。 */
+export async function loadActiveProfile(): Promise<ActiveProfile | null> {
   if (hasSupabaseConfig()) {
     try {
-      const supabase = createSupabaseBrowserClient();
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-      if (!session) return null;
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("username")
-        .eq("id", session.user.id)
-        .maybeSingle();
-      if (typeof profile?.username === "string" && profile.username) return profile.username;
-      if (typeof session.user.user_metadata?.username === "string") {
-        return session.user.user_metadata.username;
-      }
-      return null;
+      const session = await ensureSupabaseSession();
+      return { id: session.user.id, username: session.user.username, kind: "supabase" };
     } catch {
       return null;
     }
   }
-  return loadStoredSession()?.user.username ?? null;
+  const cached = loadStoredSession();
+  return cached ? { id: cached.user.id, username: cached.user.username, kind: "guest" } : null;
 }
 
-/** 修改昵称：云端模式直接更新同一用户的 `profiles.username`，本地游客模式重签游客令牌。 */
-export async function updateNickname(rawName: string): Promise<AuthSession> {
-  const normalized = normalizeUsername(rawName);
+/** 退出当前登录态（云端退出 Supabase Auth；本地清除开发游客缓存）。 */
+export async function signOutSession(): Promise<void> {
+  clearStoredSession();
   if (hasSupabaseConfig()) {
-    return ensureSupabaseSession(normalized);
+    await createSupabaseBrowserClient().auth.signOut();
   }
-  return issueGuestSession(normalized);
 }
 
-/** 获取可用登录态：云端优先走 Supabase Auth（含匿名登录），纯本地无 Supabase 时走签名游客令牌。 */
-export async function ensureAuthSession(preferredName?: string): Promise<AuthSession> {
+/** 修改昵称：云端模式严格通过 `UPDATE (username)` 修改当前档案；本地开发模式重签游客令牌。 */
+export async function updateNickname(rawName: string): Promise<AuthSession> {
+  const trimmed = rawName.trim();
+  if (trimmed.length < 2 || trimmed.length > 24) {
+    throw new Error("昵称需要 2–24 个字");
+  }
   if (hasSupabaseConfig()) {
-    return ensureSupabaseSession(preferredName);
+    return ensureSupabaseSession(trimmed);
+  }
+  return issueGuestSession(trimmed);
+}
+
+/** 获取可用登录态：云端强制走正式 Supabase 账号；纯本地无 Supabase 时走开发游客模式。 */
+export async function ensureAuthSession(): Promise<AuthSession> {
+  if (hasSupabaseConfig()) {
+    return ensureSupabaseSession();
   }
 
   const cached = loadStoredSession();
-  if (cached && (!preferredName || preferredName.trim() === cached.user.username)) {
+  if (cached) {
     try {
       const { httpBase } = gameServerUrls();
       const check = await fetch(`${httpBase}/api/auth/me`, {
         headers: { Authorization: `Bearer ${cached.token}` },
       });
-      if (check.ok) return cached;
-      if (check.status !== 401) return cached;
+      if (check.ok || check.status !== 401) return cached;
     } catch {
       // 网络抖动时保留本地缓存，避免静默换号丢失进行中牌局
       return cached;
     }
   }
-  return issueGuestSession(preferredName);
+  return issueGuestSession(normalizeUsername());
 }
 
-export async function createRoomViaGateway(rulePack: RulePack, preferredName?: string): Promise<{
+export async function createRoomViaGateway(rulePack: RulePack): Promise<{
   code: string;
   roomId: string;
   session: AuthSession;
 }> {
-  const session = await ensureAuthSession(preferredName);
+  const session = await ensureAuthSession();
   const { httpBase } = gameServerUrls();
   const res = await safeFetch(`${httpBase}/api/rooms`, {
     method: "POST",
@@ -247,6 +269,9 @@ export async function createRoomViaGateway(rulePack: RulePack, preferredName?: s
     },
     body: JSON.stringify({ rulePack }),
   });
+  if (res.status === 401) {
+    throw new AuthRequiredError("unauthenticated");
+  }
   if (!res.ok) {
     const err = (await res.json().catch(() => ({}))) as { reason?: string };
     throw new Error(err.reason ?? `创建房间失败 (${res.status})`);
@@ -270,16 +295,18 @@ export async function previewRoomViaGateway(code: string): Promise<{
 
 /**
  * 订阅房间实时状态的 React Hook：
- * 底层完全由 `@roft/client-core` 的 `GameStore` 驱动，Web 与未来 Taro 4 小程序逻辑 100% 一致。
+ * 底层完全由 `@roft/client-core` 的 `GameStore` 驱动；当未登录或匿名会话被拒时置位 `authRequired`。
  */
 export function useRoomGameStore(roomCode: string): {
   store: GameStore | null;
   state: GameStoreState | null;
   authError: string | null;
+  authRequired: boolean;
 } {
   const storeRef = useRef<GameStore | null>(null);
   const [state, setState] = useState<GameStoreState | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authRequired, setAuthRequired] = useState(false);
 
   useEffect(() => {
     let disposed = false;
@@ -297,11 +324,16 @@ export function useRoomGameStore(roomCode: string): {
     const store = new GameStore(transport);
     storeRef.current = store;
     setState(store.getState());
+    setAuthError(null);
+    setAuthRequired(false);
 
     const unsub = store.subscribe(() => {
       if (disposed) return;
       const next = store.getState();
       setState(next);
+      if (next.error?.kind === "auth" && next.error.reason === "unauthenticated") {
+        setAuthRequired(true);
+      }
       if (next.connection === "connected" && !joined && !next.room) {
         joined = true;
         void store.joinRoom(roomCode.toUpperCase());
@@ -318,9 +350,12 @@ export function useRoomGameStore(roomCode: string): {
         if (!disposed) store.connect();
       })
       .catch((err) => {
-        if (!disposed) {
-          setAuthError(err instanceof Error ? err.message : "连接游戏服务器失败");
+        if (disposed) return;
+        if (err instanceof AuthRequiredError) {
+          setAuthRequired(true);
+          return;
         }
+        setAuthError(err instanceof Error ? err.message : "连接游戏服务器失败");
       });
 
     return () => {
@@ -332,5 +367,5 @@ export function useRoomGameStore(roomCode: string): {
     };
   }, [roomCode]);
 
-  return { store: storeRef.current, state, authError };
+  return { store: storeRef.current, state, authError, authRequired };
 }

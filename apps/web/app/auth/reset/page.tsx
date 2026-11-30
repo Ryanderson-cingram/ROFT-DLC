@@ -3,25 +3,20 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState } from "react";
+import { EnvBackdrop } from "@/components/cartoon/EnvBackdrop";
+import { UnoCard } from "@/components/cartoon/UnoCard";
 import { authMessage } from "@/lib/auth-copy";
+import { hasSupabaseConfig } from "@/lib/game-client";
 import { createClient } from "@/lib/supabase/client";
 import "../../login/login.css";
 
-/**
- * 重设密码的落点：邮件里那条链接指到这里。
- *
- * 这一页**不自己兑换 code**——`createBrowserClient` 的 `detectSessionInUrl` 默认开着，
- * 页面一加载它就把 `?code=` 换成会话了；再手动 `exchangeCodeForSession()` 只会撞上
- * 「这个 code 已经用过」。所以这里只问一句「现在有会话吗」，有就让改密码。
- *
- * 于是有会话的人直接打开本页也能改密码——那正是「修改密码」该有的样子，
- * 不必为它再做一页（`secure_password_change = false`，不需要重新验证）。
- *
- * PKCE 的 code_verifier 存在**发起重设的那个浏览器**里，所以换个浏览器点链接会没有会话——
- * 那种情况老老实实说链接用不了，别装作是密码错了。
- */
 const MIN_PW = 6;
 
+/**
+ * 重设 / 修改密码页：
+ * - 来自邮件重设链接时，`createBrowserClient` 自动完成 PKCE code 兑换并建立会话；
+ * - 已登录玩家从个人命盘点「修改密码」直达本页也可直接改密，改完自动回大厅。
+ */
 export default function ResetPasswordPage() {
   const router = useRouter();
   const pwId = useId();
@@ -34,9 +29,13 @@ export default function ResetPasswordPage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    if (!hasSupabaseConfig()) {
+      setReady(false);
+      return;
+    }
     (async () => {
       const { data } = await createClient().auth.getUser();
-      setReady(Boolean(data.user));
+      setReady(Boolean(data.user && !data.user.is_anonymous));
     })();
   }, []);
 
@@ -54,57 +53,64 @@ export default function ResetPasswordPage() {
       setError(authMessage(updateError));
       return;
     }
-    // 密码改完人已经是登录态了，直接进大厅——再让他登一次是纯摩擦
     router.replace("/");
     router.refresh();
   }
 
   return (
-    <>
-      <div className="sky" aria-hidden="true">
-        <span className="plate plate--outer" />
-        <span className="plate plate--inner" />
-      </div>
+    <div className="screen-shell">
+      <EnvBackdrop />
 
-      <main className="login">
-        <div className="login__in">
-          <div className="cardfan" aria-hidden="true">
-            <span className="card" data-color="green" data-face="7" />
-            <span className="card" data-color="yellow" data-face="+2" />
-            <span className="card" data-color="wild" data-face="+4" />
-            <span className="card" data-color="red" data-face="停" />
-            <span className="card" data-color="blue" data-face="3" />
-          </div>
-          <p className="eyebrow">ROFT-DLC · 诸神降临 4.1</p>
+      <main className="auth-main">
+        <div className="auth-fan" aria-hidden="true">
+          <UnoCard demoSpec={{ color: "G", face: "7" }} />
+          <UnoCard demoSpec={{ color: "Y", face: "+2" }} />
+          <UnoCard demoSpec={{ color: "W", face: "+4" }} />
+          <UnoCard demoSpec={{ color: "R", face: "skip" }} />
+          <UnoCard demoSpec={{ color: "B", face: "3" }} />
+        </div>
 
-          {ready === null && <p className="hint">正在验证链接…</p>}
-
-          {ready === false && (
+        <div className="auth-head">
+          <span className="badge-pill">ROFT-DLC · 诸神降临 4.1</span>
+          {ready === null ? (
             <>
-              <h1>这条链接用不了</h1>
-              <p className="hint">
-                多半是过期了，或者是在另一个浏览器里点开的——重设链接只在发起重设的那个浏览器里有效。
-                回登录页重新发一封就好。
-              </p>
-              <p className="foot">
-                <Link href="/login">← 回登录页</Link>
+              <h1 className="art-title">验证链接</h1>
+              <p className="auth-sub">正在核对身份…</p>
+            </>
+          ) : ready === false ? (
+            <>
+              <h1 className="art-title">链接已失效</h1>
+              <p className="auth-sub">
+                多半是链接已过期，或换了另一个浏览器打开。回登录页重新发一封即可。
               </p>
             </>
-          )}
-
-          {ready === true && (
+          ) : (
             <>
-              <h1>设个新密码</h1>
-              <p className="hint">改完直接进大厅，不用再登一次。</p>
+              <h1 className="art-title">设个新密码</h1>
+              <p className="auth-sub">修改成功后直接回到大厅，无需再次登录。</p>
+            </>
+          )}
+        </div>
 
-              <form className="panel" onSubmit={submit}>
-                <label className="field-label" htmlFor={pwId}>
+        {ready === false ? (
+          <div className="auth-card">
+            <Link className="btn btn--gold" href="/login" style={{ width: "100%" }}>
+              ‹ 返回登录页
+            </Link>
+          </div>
+        ) : null}
+
+        {ready === true ? (
+          <>
+            <form className="auth-card" onSubmit={(e) => void submit(e)}>
+              <div className="auth-field-group">
+                <label className="auth-label" htmlFor={pwId}>
                   新密码（至少 {MIN_PW} 位）
                 </label>
-                <div className="field-pw">
+                <div className="auth-pw-wrap">
                   <input
                     id={pwId}
-                    className="field"
+                    className="auth-input"
                     type={showPw ? "text" : "password"}
                     autoComplete="new-password"
                     required
@@ -116,29 +122,39 @@ export default function ResetPasswordPage() {
                     placeholder={`至少 ${MIN_PW} 位`}
                     autoFocus
                   />
-                  <button type="button" aria-pressed={showPw} onClick={() => setShowPw(!showPw)}>
+                  <button
+                    type="button"
+                    className="auth-pw-toggle"
+                    aria-pressed={showPw}
+                    onClick={() => setShowPw(!showPw)}
+                  >
                     {showPw ? "隐藏" : "显示"}
                   </button>
                 </div>
-                {/* 只有一个框、可以随时亮出来看——比一个「再输一遍」的确认框管用 */}
-                {caps && (
-                  <p className="warn-line" role="status">
-                    大写锁定开着。
+                {caps ? (
+                  <p className="auth-warn" role="status">
+                    当前大写锁定（Caps Lock）已开启
                   </p>
-                )}
-                {error && (
-                  <p className="err" role="alert">
-                    {error}
-                  </p>
-                )}
-                <button className="btn btn--primary btn--block" disabled={busy}>
-                  {busy ? "改密码中…" : "改好了，进大厅"}
-                </button>
-              </form>
-            </>
-          )}
-        </div>
+                ) : null}
+              </div>
+
+              {error ? (
+                <p className="auth-alert" role="alert">
+                  {error}
+                </p>
+              ) : null}
+
+              <button type="submit" className="btn btn--gold" style={{ width: "100%" }} disabled={busy}>
+                {busy ? "修改中…" : "保存新密码，进大厅 ›"}
+              </button>
+            </form>
+
+            <p className="auth-foot">
+              <Link href="/profile">‹ 返回个人命盘</Link>
+            </p>
+          </>
+        ) : null}
       </main>
-    </>
+    </div>
   );
 }

@@ -389,7 +389,7 @@ button {
   width: min(100% - 24px, 900px);
   margin-left: auto;
   margin-right: auto;
-  padding: 12px 0 28px;
+  padding: 12px 0 96px;
   display: grid;
   gap: 14px;
 }

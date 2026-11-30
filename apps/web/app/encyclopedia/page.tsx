@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { allSkills, SUITS, type Suit } from "@roft/client-core";
+import { BottomNav } from "@/components/cartoon/BottomNav";
 import { EnvBackdrop } from "@/components/cartoon/EnvBackdrop";
 import { NakedSkillPopup } from "@/components/cartoon/NakedSkillPopup";
 import { SkillCard } from "@/components/cartoon/SkillCard";
@@ -70,6 +71,8 @@ export default function EncyclopediaPage() {
         skillId={inspectId}
         onClose={() => setInspectId(null)}
       />
+
+      <BottomNav current="encyclopedia" />
     </div>
   );
 }
