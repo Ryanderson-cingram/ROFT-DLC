@@ -243,6 +243,9 @@ export function renderTable(
       `  ${p.seat + 1} ${nameOf(p.seat)}${p.seat === v.youSeat ? "（你）" : ""}　${p.handCount} 张` +
         (p.saidUno ? "　★已喊 UNO" : "") +
         (p.statuses.length ? `　状态：${p.statuses.map((st) => st.id).join("、")}` : "") +
+        (p.seatModifiers?.length
+          ? `　永久属性：${p.seatModifiers.map((m) => (m.layer === "L2" ? `摸牌${m.value > 0 ? `+${m.value}` : m.value}` : `${m.source}`)).join("、")}`
+          : "") +
         marksText(p, v.marksCap) +
         skillText(v, p),
     );

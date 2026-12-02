@@ -73,7 +73,7 @@ const applies = (e: SkillEffect, holder: number, req: DrawRequest, p: EffectPara
  * 从前这条限定写死在采集器里、套在**所有**效果上，于是活泼板的「所有摸牌 +1」
  * 会漏掉自己发动造成的那些——限定归数据之后就没这回事了。
  */
-const matchesEvent = (appliesTo: EffectParams["appliesTo"], req: DrawRequest) =>
+const matchesEvent = (appliesTo: readonly NonNullable<EffectParams["appliesTo"]>[number][] | undefined, req: DrawRequest) =>
   !appliesTo ||
   appliesTo.some((f) =>
     f === "skill_others"
@@ -85,11 +85,12 @@ export function drawModifiersFor(b: Board, req: DrawRequest, data: SkillData = S
   const mods: DrawModifier[] = [];
   b.skills.forEach((_id, seat) => {
     // V3 / 部分标注 / P9 封印 / 选项与 `after_used` 闸门全在 `liveDef` 里：
-    // 吟游只收被选中的那一支，八门的 +1 要发动过①才有（#15-3）。
     // 部分标注的条目（狂欢/伤逝/吟游…只搬了 §7 的 layer）跟着 layer 走只会撞上没有数值的层，所以也挡在那里
     const def = liveDef(b, seat, data);
     if (!def) return;
     for (const e of def.effects ?? []) {
+      // `window: turn_end` 的永久摸牌修正（如八门♠8 2b，06-Q73）在回合末落地进 `Board.seatModifiers`，不从技能被动直接生效
+      if (e.window === "turn_end") continue;
       // 改数字的（L0–L5，`draw_count`）与只改执行方式的（L6，`draw_procedure`）走同一条采集：
       // 02 §7 的层级机器把两者一起算完，L6 落在 `resolution.procedures` 里交给调用方执行
       if (!e.modifies?.some((m) => m === "draw_count" || m === "draw_procedure") || !e.layer) continue;
@@ -108,5 +109,25 @@ export function drawModifiersFor(b: Board, req: DrawRequest, data: SkillData = S
       }
     }
   });
+
+  // 座位级永久摸牌属性（06-Q73）：独立于技能持有与封印，直接参与 L0–L6 归约
+  for (const sm of b.seatModifiers?.[req.seat] ?? []) {
+    if (!matchesEvent(sm.appliesTo, req)) continue;
+    switch (sm.layer) {
+      case "L2":
+        mods.push({ layer: "L2", source: sm.source, delta: sm.value, seat: req.seat });
+        break;
+      case "L3":
+        mods.push({ layer: "L3", source: sm.source, factor: sm.value, seat: req.seat });
+        break;
+      case "L4":
+        mods.push({ layer: "L4", source: sm.source, scope: "self", value: sm.value, seat: req.seat });
+        break;
+      case "L5":
+        mods.push({ layer: "L5", source: sm.source, min: sm.value, seat: req.seat });
+        break;
+    }
+  }
+
   return mods;
 }

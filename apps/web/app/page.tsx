@@ -4,10 +4,13 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { RulePack } from "@roft/engine";
+import { LOBBY_BGM } from "@roft/client-core";
 import { skillArtBackgroundStyle } from "@roft/design-tokens";
+import { AudioControl } from "@/components/cartoon/AudioControl";
 import { BottomNav } from "@/components/cartoon/BottomNav";
 import { EnvBackdrop } from "@/components/cartoon/EnvBackdrop";
 import { UnoCard } from "@/components/cartoon/UnoCard";
+import { useAudio } from "@/lib/audio";
 import {
   AuthRequiredError,
   createRoomViaGateway,
@@ -21,6 +24,7 @@ import {
 
 export default function LobbyPage() {
   const router = useRouter();
+  const { playSfx, syncBgm } = useAudio();
   const isCloudAuth = hasSupabaseConfig();
   const [rulePack, setRulePack] = useState<RulePack>("base");
   const [profile, setProfile] = useState<ActiveProfile | null>(null);
@@ -31,6 +35,10 @@ export default function LobbyPage() {
   const [roomCode, setRoomCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [errorText, setErrorText] = useState<string | null>(null);
+
+  useEffect(() => {
+    syncBgm(LOBBY_BGM);
+  }, [syncBgm]);
 
   useEffect(() => {
     let active = true;
@@ -50,6 +58,7 @@ export default function LobbyPage() {
   }, [isCloudAuth, router]);
 
   const handleCreateRoom = async () => {
+    playSfx("ui_click");
     setBusy(true);
     setErrorText(null);
     try {
@@ -65,6 +74,7 @@ export default function LobbyPage() {
         router.replace("/login");
         return;
       }
+      playSfx("ui_error");
       setErrorText(err instanceof Error ? err.message : "创建房间失败，请检查游戏服务是否启动");
     } finally {
       setBusy(false);
@@ -74,11 +84,13 @@ export default function LobbyPage() {
   const handleJoinRoom = async () => {
     const code = roomCode.trim().toUpperCase();
     if (code.length < 4) return;
+    playSfx("ui_click");
     setBusy(true);
     setErrorText(null);
     try {
       const preview = await previewRoomViaGateway(code);
       if (!preview) {
+        playSfx("ui_error");
         setErrorText("找不到该房间码");
         return;
       }
@@ -89,6 +101,7 @@ export default function LobbyPage() {
           : `/room/${preview.code}`,
       );
     } catch {
+      playSfx("ui_error");
       setErrorText("连接游戏服务失败");
     } finally {
       setBusy(false);
@@ -161,6 +174,7 @@ export default function LobbyPage() {
         )}
 
         <div className="hud-group">
+          <AudioControl />
           {isCloudAuth ? (
             <button
               type="button"
@@ -189,7 +203,10 @@ export default function LobbyPage() {
             type="button"
             className={`mode-card${rulePack === "base" ? " is-selected" : ""}`}
             aria-checked={rulePack === "base"}
-            onClick={() => setRulePack("base")}
+            onClick={() => {
+              playSfx("ui_click");
+              setRulePack("base");
+            }}
           >
             <span
               className="mode-bg"
@@ -214,7 +231,10 @@ export default function LobbyPage() {
             type="button"
             className={`mode-card mode-card--gods${rulePack === "gods" ? " is-selected" : ""}`}
             aria-checked={rulePack === "gods"}
-            onClick={() => setRulePack("gods")}
+            onClick={() => {
+              playSfx("ui_click");
+              setRulePack("gods");
+            }}
           >
             <span
               className="mode-bg"
@@ -250,6 +270,7 @@ export default function LobbyPage() {
             className="btn btn--indigo"
             disabled={!authChecked}
             onClick={() => {
+              playSfx("ui_modal");
               setErrorText(null);
               setJoinOpen(true);
             }}

@@ -8,7 +8,7 @@ import { resolveConfig } from "../config.ts";
 import { resumeBloodthorn } from "../actions/bloodthorn.ts";
 import { openDrawDiscard } from "../actions/draw-discard.ts";
 import { resumeNightlord } from "../actions/nightlord.ts";
-import { resumeAssault } from "../actions/punish.ts";
+import { resumeAssault, resumeDamnation } from "../actions/punish.ts";
 import { handOverPlan, openHandOver } from "../skills/guard.ts";
 import { DRAW_THEN_DISCARD, HAND_OVER } from "../skills/primitives/draw-modifier.ts";
 import { topWindow, withStack } from "./stack.ts";
@@ -65,6 +65,17 @@ export const DICE_RESUME_HANDLERS: Readonly<{ [K in ResumeSpec["kind"]]: DiceRes
   bloodthorn: (baseState, board, phase, resume, values, rest, ctx) => {
     const res = resumeBloodthorn(board, resume, values, ctx, resolveConfig(baseState.config));
     return { done: false, board: res.board, phase, stack: rest, events: res.events };
+  },
+
+  damnation: (baseState, board, _phase, resume, values, rest, ctx, data) => {
+    const res = resumeDamnation(board, resume, values, ctx, resolveConfig(baseState.config), data);
+    return {
+      done: false,
+      board: res.board,
+      phase: "afterPlay",
+      stack: [...rest, { kind: "passTurn", from: resume.seat }, ...res.l6Frames],
+      events: res.events,
+    };
   },
 };
 

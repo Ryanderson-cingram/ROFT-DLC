@@ -2,13 +2,14 @@ import { DEFAULT_ENGINE_CONFIG, resolveConfig } from "../config.ts";
 import { applySeal } from "./bloodthorn.ts";
 import { drawCards, drawEvents, giveTo } from "./draw.ts";
 import { canStackOnChain, markUsedOnce, nextSeat, pickFromHand, reject, windowIdOf } from "../legal.ts";
-import { damnationDice, damnationModifier } from "../skills/damnation.ts";
+import { damnationDice, damnationModifierFromValues, rollDamnation } from "../skills/damnation.ts";
 import { SKILL_DATA } from "../skills/data.ts";
 import {
   acceptDiscardCount, DISSENT, dissentEffect, dissentMarksAvailable, isAccept, payDissent,
 } from "../skills/dissent.ts";
 import { liveDef } from "../skills/live.ts";
 import { paramsOfEffect } from "../skills/params.ts";
+import type { DrawModifier } from "../skills/primitives/draw-modifier.ts";
 import { spendMarks } from "../skills/primitives/marks.ts";
 import { punishBase } from "../skills/specialty.ts";
 import { canPayEffectCost } from "../queries/cost.ts";
@@ -17,7 +18,7 @@ import type { EngineConfig } from "../config.ts";
 import type { ResolutionFrame } from "../runtime/types.ts";
 import type { SkillData } from "../skills/data.ts";
 import type { SkillEffect } from "../skills/types.ts";
-import type { Action, ApplyResult, Board, Card, Color, Ctx, GameState, PunishChain } from "../types.ts";
+import type { Action, ApplyResult, Board, Card, Color, Ctx, EngineEvent, GameState, PunishChain } from "../types.ts";
 
 /** P1：惩罚 = 仅因 +2 / +4 的摸牌（默认基数来自 `DEFAULT_ENGINE_CONFIG.cards.punishDraw`）。 */
 export const PUNISH_DRAW = DEFAULT_ENGINE_CONFIG.cards.punishDraw;
@@ -217,6 +218,56 @@ export function settlePunishTimeout(state: GameState, ctx: Ctx): ApplyResult {
 export const eatDice = (b: Board, seat: number, chain: PunishChain): number =>
   damnationDice(applySeal(b, chain.initiator, seat).board, seat, chain);
 
+function finishPunishAccept(
+  boardIn: Board,
+  seat: number,
+  chain: PunishChain,
+  mods: readonly DrawModifier[],
+  ctx: Ctx,
+  cfg: EngineConfig,
+): { board: Board; events: EngineEvent[]; l6Frames: ResolutionFrame[] } {
+  const { base, skip } = punishBase(boardIn, seat, chain);
+  const { board, drawn, reshuffledOrder, resolution } = skip
+    ? { board: boardIn, drawn: [], reshuffledOrder: null, resolution: { count: 0, procedures: [] } }
+    : drawCards(boardIn, { kind: "punish", base, seat }, ctx.rng, mods, cfg);
+  const eaten: Board = {
+    ...board,
+    hands: giveTo(board, seat, drawn),
+    punish: undefined,
+    drawnPlayable: null,
+  };
+  const l6Frames: ResolutionFrame[] = [...resolution.procedures]
+    .reverse()
+    .map((procedure): ResolutionFrame => ({
+      kind: "punishL6Procedure",
+      seat,
+      chain,
+      procedure,
+      count: resolution.count,
+    }));
+  return {
+    board: eaten,
+    events: skip ? [] : drawEvents(seat, drawn, reshuffledOrder, resolution.replacedBy),
+    l6Frames,
+  };
+}
+
+/**
+ * 伤逝♥10 的掷骰续跑（06-Q74 裁定 A）：骰子定案（原掷或强袭②接管重掷）后，
+ * 按最终点数求和经 L1 替换完成摸牌、清链，并返回后续 L6 程序与交回合指令。
+ */
+export function resumeDamnation(
+  board: Board,
+  spec: { seat: number; chain: PunishChain },
+  values: number[],
+  ctx: Ctx,
+  cfg: EngineConfig = DEFAULT_ENGINE_CONFIG,
+  data: SkillData = SKILL_DATA,
+): { board: Board; events: EngineEvent[]; l6Frames: ResolutionFrame[] } {
+  const mods = damnationModifierFromValues(board, spec.seat, values, data);
+  return finishPunishAccept(board, spec.seat, spec.chain, mods, ctx, cfg);
+}
+
 function settle(state: GameState, seat: number, choice: string, ctx: Ctx): ApplyResult {
   const b = state.board!;
   const chain = b.punish!;
@@ -271,45 +322,27 @@ function settle(state: GameState, seat: number, choice: string, ctx: Ctx): Apply
   const sealing = applySeal(b, chain.initiator, seat);
   const dissent = payDissent(sealing.board, seat, acceptDiscardCount(choice));
   if (!dissent) return reject(state, "cost_unpayable");
-  const damnation = damnationModifier(dissent.board, seat, eatDice(b, seat, chain), ctx, SKILL_DATA, cfg);
-  const { base, skip } = punishBase(dissent.board, seat, chain);
-  const { board, drawn, reshuffledOrder, resolution } = skip
-    ? { board: dissent.board, drawn: [], reshuffledOrder: null, resolution: { count: 0, procedures: [] } }
-    : drawCards(
-      dissent.board,
-      { kind: "punish", base, seat },
-      ctx.rng,
-      [...damnation.mods, ...dissent.mods],
-      cfg,
-    );
-  const eaten: Board = {
-    ...board,
-    hands: giveTo(board, seat, drawn),
-    punish: undefined,
-    drawnPlayable: null,
-  };
-  const events = [
+  const prefixEvents: EngineEvent[] = [
     { type: "punishAccepted", public: { seat, total: chain.total, segments: chain.segments } },
     ...sealing.events,
     ...dissent.events,
-    ...damnation.events,
-    ...(skip ? [] : drawEvents(seat, drawn, reshuffledOrder, resolution.replacedBy)),
   ];
-  const l6Frames: ResolutionFrame[] = [...resolution.procedures]
-    .reverse()
-    .map((procedure): ResolutionFrame => ({
-      kind: "punishL6Procedure",
-      seat,
-      chain,
-      procedure,
-      count: resolution.count,
-    }));
+  const diceCount = damnationDice(dissent.board, seat, chain);
+  if (diceCount > 0) {
+    // 06-Q74（2026-12-02 裁定 A）：伤逝掷骰走统一接管窗口，强袭②可重掷；
+    // 窗口挂起期间保留 board.punish，骰子定案后由 `resumeDamnation` 摸牌、清链并交回合。
+    const popped = popWindow(state);
+    const rolled = rollDamnation(popped, dissent.board, seat, diceCount, chain, ctx);
+    return { ...rolled, events: [...prefixEvents, ...rolled.events] };
+  }
+
+  const finished = finishPunishAccept(dissent.board, seat, chain, dissent.mods, ctx, cfg);
   return closeTopWindow(
     state,
-    eaten,
+    finished.board,
     "afterPlay",
-    events,
-    [{ kind: "passTurn", from: seat }, ...l6Frames],
+    [...prefixEvents, ...finished.events],
+    [{ kind: "passTurn", from: seat }, ...finished.l6Frames],
     ctx,
   );
 }

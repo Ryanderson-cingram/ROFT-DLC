@@ -1,8 +1,11 @@
 "use client";
 
+import { useEffect } from "react";
 import Link from "next/link";
 import type { ClientSnapshot } from "@roft/engine";
 import { SEAT_AVATAR_GRADIENTS, skillArtBackgroundStyle } from "@roft/design-tokens";
+import { useAudio } from "@/lib/audio";
+import { AudioControl } from "./AudioControl";
 import { EnvBackdrop } from "./EnvBackdrop";
 import { UnoCard } from "./UnoCard";
 
@@ -24,8 +27,17 @@ export function ResultView({
   onRematch,
   onExit,
 }: ResultViewProps) {
+  const { playSfx } = useAudio();
   const isWin = snapshot.winner === snapshot.youSeat;
   const isDraw = snapshot.winner == null;
+
+  useEffect(() => {
+    playSfx({
+      id: isDraw ? "result_draw" : isWin ? "result_win" : "result_lose",
+      duckBgmMs: isDraw ? 1800 : 2200,
+    });
+  }, [isWin, isDraw, playSfx]);
+
   const winnerPlayer =
     snapshot.winner != null ? snapshot.players.find((p) => p.seat === snapshot.winner) : null;
   const winnerAvatar = winnerPlayer?.skillId
@@ -39,9 +51,12 @@ export function ResultView({
       <EnvBackdrop winTone={isWin} />
 
       <header className="hud-bar">
-        <button type="button" className="icon-btn" onClick={onExit}>
-          ‹ 大厅
-        </button>
+        <div className="hud-group">
+          <button type="button" className="icon-btn" onClick={onExit}>
+            ‹ 大厅
+          </button>
+          <AudioControl />
+        </div>
         <span className="room-pill">
           <i className="pack-dot" />
           {roomCode}

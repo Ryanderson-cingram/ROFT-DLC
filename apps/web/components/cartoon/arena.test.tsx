@@ -594,4 +594,88 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
     expect(expandedItems[14].textContent).toContain("摸了 1 张");
     expect(onLoadOlderLogs).toHaveBeenCalledTimes(1);
   });
+
+  it("通用不可用轻提示（#15-2）：点击置灰技能按钮弹原因 Toast，技能受状态抑制时展示当前回合轻提示", () => {
+    const sealedSnap = makeSnapshot({
+      players: [
+        makePlayer({
+          seat: 0,
+          userId: "u0",
+          handCount: 3,
+          skillId: "heart-5",
+          revealed: true,
+          statuses: [{ id: "封印", bySeat: 3, sourceSkill: "diamond-2" }],
+        }),
+        makePlayer({ seat: 1, userId: "u1", handCount: 4, skillId: "heart-1" }),
+        makePlayer({ seat: 2, userId: "u2", handCount: 4, skillId: "diamond-3" }),
+        makePlayer({ seat: 3, userId: "u3", handCount: 5, skillId: "diamond-2" }),
+      ],
+      legalActions: [{ type: "drawCard", seat: 0 }],
+    });
+    const { onDispatch } = renderArena(sealedSnap);
+
+    // 处于抑制技能状态时，操作区展示通用 sayFor 轻提示
+    expect(screen.getByTestId("turn-status-hint").textContent).toContain("技能封印中");
+
+    // 移动端点击置灰的技能按钮弹出原因 Toast，且不派发任何动作
+    const castBtn = screen.getByTestId("self-cast-btn");
+    expect(castBtn.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(castBtn);
+    expect(screen.getByTestId("hint-toast").textContent).toContain("技能封印中");
+    expect(onDispatch).not.toHaveBeenCalled();
+  });
+
+  it("06-Q72 / 06-Q73：chooseColor 弹窗复用四色转盘派发选色；座位永久摸牌属性展示徽章", () => {
+    const snap = makeSnapshot({
+      players: [
+        makePlayer({
+          seat: 0,
+          userId: "u0",
+          skillId: "heart-9",
+          revealed: true,
+        }),
+        makePlayer({
+          seat: 1,
+          userId: "u1",
+          skillId: "spade-8",
+          revealed: true,
+          seatModifiers: [{ layer: "L2", value: 1, source: "八门", sourceSkill: "spade-8" }],
+        }),
+        makePlayer({ seat: 2, userId: "u2" }),
+      ],
+      activeWindow: {
+        id: "w-color",
+        type: "chooseColor",
+        actors: [0],
+        deadline: new Date(Date.now() + 10_000).toISOString(),
+        defaultChoice: "R",
+        resume: "turnStart",
+        context: {
+          seat: 0,
+          skillId: "heart-9",
+          revealedCard: { color: null, face: "wild" },
+        },
+      },
+      legalActions: [
+        { type: "respond", seat: 0, windowId: "w-color", choice: "R" },
+        { type: "respond", seat: 0, windowId: "w-color", choice: "G" },
+        { type: "respond", seat: 0, windowId: "w-color", choice: "B" },
+        { type: "respond", seat: 0, windowId: "w-color", choice: "Y" },
+      ],
+    });
+
+    const { onDispatch } = renderArena(snap);
+    // 座位 1 的永久属性徽章可见
+    expect(screen.getByText(/摸牌 \+1/)).toBeTruthy();
+
+    // chooseColor 弹窗四色转盘点击绿瓣派发 respond(G)
+    const colorDialog = screen.getByRole("dialog", { name: "选择颜色" });
+    fireEvent.click(colorDialog.querySelector(".petal--G")!);
+    expect(onDispatch).toHaveBeenCalledWith({
+      type: "respond",
+      seat: 0,
+      windowId: "w-color",
+      choice: "G",
+    });
+  });
 });

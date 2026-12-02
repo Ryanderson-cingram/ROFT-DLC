@@ -14,6 +14,7 @@
  *   以 `{ kind: "trigger", event, nextIndex }` 压在下方，待内层窗口/帧结完后无缝恢复！
  */
 import { resolveConfig } from "../config.ts";
+import { openChooseColorWindow } from "../actions/choose-color.ts";
 import { rollWithTakeover } from "../actions/dice.ts";
 import { drawCards, drawEvents, giveTo } from "../actions/draw.ts";
 import { openDrawOffer } from "../actions/draw-discard.ts";
@@ -32,7 +33,8 @@ import { liveDef } from "../skills/live.ts";
 import { apnapDistance, priorityOfEffect } from "../skills/primitives/draw-modifier.ts";
 import { isStatusId } from "../skills/primitives/status-registry.ts";
 import { applyStatusGrant } from "../skills/primitives/statuses.ts";
-import { settleOnRevealForDef } from "../skills/reveal.ts";
+import { bottomCard } from "../skills/specialty.ts";
+import { consumeDelayedTurnEndEffects, isDelayedPermanentTurnEndEffect } from "../skills/turn-end.ts";
 import { topWindow } from "./stack.ts";
 import type { SkillData } from "../skills/data.ts";
 import type { SkillBehavior, SkillDef, SkillEffect } from "../skills/types.ts";
@@ -440,9 +442,25 @@ export const TRIGGER_REGISTRY: readonly TriggerBinding[] = [
     priority: 800,
     behavior: "specialty_color",
     behaviorScope: "event_seat",
-    collect: ({ board, event, actors }) => {
-      const next = settleOnRevealForDef(board, event.seat, actors[0].def);
-      return next === board ? null : { board: next };
+    collect: ({ baseState, board, event, ctx, actors }) => {
+      const def = actors[0].def;
+      const bottom = bottomCard(board);
+      if (bottom?.color) {
+        const publicCard = { color: bottom.color, face: bottom.face };
+        return {
+          board: { ...board, chosen: { ...board.chosen, [def.id]: { key: bottom.color, seat: event.seat } } },
+          events: [{ type: "optionChosen", public: { seat: event.seat, skillId: def.id, key: bottom.color, card: publicCard } }],
+        };
+      }
+      // 06-Q72 方案 A：底牌为无色牌（或摸牌堆空）→ 开启通用 `chooseColor` 选色窗口自选任意色
+      const opened = openChooseColorWindow(baseState, board, event.seat, def.id, bottom, ctx);
+      const win = topWindow(opened.state);
+      return {
+        board: opened.state.board!,
+        phase: opened.state.phase,
+        events: opened.events,
+        ...(win ? { frames: [win] } : {}),
+      };
     },
   }),
 
@@ -478,6 +496,15 @@ export const TRIGGER_REGISTRY: readonly TriggerBinding[] = [
   }),
 
   binding({
+    id: "delayed_turn_end_effects",
+    event: "turn_ended",
+    priority: 750,
+    when: (event, board) =>
+      !!board.delayedEffects?.some((d) => d.trigger === "turn_ended" && d.seat === event.seat),
+    collect: ({ board, event, data }) => consumeDelayedTurnEndEffects(board, event.seat, data),
+  }),
+
+  binding({
     id: "turn_end_status_grant",
     event: "turn_ended",
     priority: 700,
@@ -487,6 +514,8 @@ export const TRIGGER_REGISTRY: readonly TriggerBinding[] = [
       let curBoard = board;
       const events: EngineEvent[] = [];
       for (const actor of actors) {
+        // 绑定到某次发动的一次性永久回合末效果走 `delayed_turn_end_effects`（06-Q73），此处仅跑常驻回合末被动
+        if (isDelayedPermanentTurnEndEffect(actor.effect)) continue;
         for (const status of (actor.effect.grants ?? []).filter(isStatusId)) {
           const res = applyStatusGrant(curBoard, event.seat, status, {
             bySeat: event.seat,

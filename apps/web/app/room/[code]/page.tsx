@@ -1,10 +1,13 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { LOBBY_BGM } from "@roft/client-core";
 import { SEAT_AVATAR_GRADIENTS } from "@roft/design-tokens";
+import { AudioControl } from "@/components/cartoon/AudioControl";
 import { EnvBackdrop } from "@/components/cartoon/EnvBackdrop";
+import { useAudio } from "@/lib/audio";
 import { hasSupabaseConfig, useRoomGameStore } from "@/lib/game-client";
 
 export default function RoomPage({ params }: { params: Promise<{ code: string }> }) {
@@ -12,11 +15,31 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
   const code = rawCode.toUpperCase();
   const router = useRouter();
   const { store, state, authError, authRequired } = useRoomGameStore(code);
+  const { playSfx, syncBgm } = useAudio();
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    syncBgm(LOBBY_BGM);
+  }, [syncBgm]);
 
   const room = state?.room;
   const members = state?.members ?? [];
   const youUserId = state?.user?.id;
+  const prevMemberCountRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!room) return;
+    if (prevMemberCountRef.current === null) {
+      prevMemberCountRef.current = members.length;
+      return;
+    }
+    if (members.length > prevMemberCountRef.current) {
+      playSfx("room_join");
+    } else if (members.length < prevMemberCountRef.current) {
+      playSfx("room_leave");
+    }
+    prevMemberCountRef.current = members.length;
+  }, [room, members.length, playSfx]);
 
   useEffect(() => {
     if (authRequired) {
@@ -50,6 +73,7 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(code);
+      playSfx("ui_click");
       setCopied(true);
       setTimeout(() => setCopied(false), 1200);
     } catch {
@@ -58,6 +82,7 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
   };
 
   const handleLeave = async () => {
+    playSfx("ui_click");
     await store?.leaveRoom();
     router.push("/");
   };
@@ -73,6 +98,7 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
           <button type="button" className="icon-btn" onClick={() => void handleLeave()}>
             ‹ 离开
           </button>
+          <AudioControl showTrackStatus={false} />
           <span className="room-pill">
             <i className="pack-dot" />
             {room?.rulePack === "gods" ? "诸神包" : "基础包"}
@@ -168,7 +194,10 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
           type="button"
           className={`btn ${selfMember?.ready ? "btn--indigo" : "btn--ghost"}`}
           disabled={!store || !selfMember}
-          onClick={() => void store?.toggleReady(!selfMember?.ready)}
+          onClick={() => {
+            playSfx("room_ready");
+            void store?.toggleReady(!selfMember?.ready);
+          }}
         >
           {selfMember?.ready ? "已准备 ✓" : "点击准备"}
         </button>
@@ -176,7 +205,11 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
           type="button"
           className="btn btn--gold"
           disabled={!canStart}
-          onClick={() => canStart && void store?.startGame()}
+          onClick={() => {
+            if (!canStart) return;
+            playSfx("ui_click");
+            void store?.startGame();
+          }}
         >
           {members.length < 3
             ? `需满 3 人 (${members.length}/3)`

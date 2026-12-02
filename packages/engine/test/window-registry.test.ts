@@ -17,10 +17,11 @@ const ALL_WINDOW_TYPES: readonly WindowType[] = [
   "alliance",
   "handOver",
   "shuffleCancel",
+  "chooseColor",
 ];
 
 describe("WINDOW_REGISTRY 统一窗口注册表", () => {
-  it("注册表包含全部 11 种窗口类型且 key 与 handler.type 一一对应", () => {
+  it("注册表包含全部 12 种窗口类型且 key 与 handler.type 一一对应", () => {
     expect(Object.keys(WINDOW_REGISTRY).sort()).toEqual([...ALL_WINDOW_TYPES].sort());
     for (const type of ALL_WINDOW_TYPES) {
       expect(WINDOW_REGISTRY[type].type).toBe(type);

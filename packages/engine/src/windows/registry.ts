@@ -6,6 +6,7 @@
  * - 每种窗口自行实现 `project(frame, state, seat)`，`index.ts::projectView` 零窗口特判；
  * - 编译期穷尽检查确保新增 `WindowType` 必须补齐全部 4 个钩子。
  */
+import { chooseColorActions, settleChooseColor } from "../actions/choose-color.ts";
 import { settleTakeover, TAKEOVER_CHOICES } from "../actions/dice.ts";
 import { settleDraftPick, settleDraftTimeout } from "../actions/draft.ts";
 import { drawDiscardActions, drawOfferActions, settleDrawDiscard, settleDrawOffer } from "../actions/draw-discard.ts";
@@ -180,6 +181,18 @@ export const WINDOW_REGISTRY: Readonly<{ [K in WindowType]: WindowHandler<K> }> 
       baseProject(frame, state, {
         actors: frame.actors.filter((a) => a === seat),
       }),
+  },
+
+  chooseColor: {
+    type: "chooseColor",
+    semantics: "first_wins",
+    legalActions: (_state, seat, windowId) => chooseColorActions(seat, windowId),
+    respond: (state, action, ctx) => settleChooseColor(state, action, ctx),
+    timeout: (state, ctx) => {
+      const w = topWindow(state)!;
+      return settleChooseColor(state, { seat: w.actors[0], choice: w.defaultChoice }, ctx);
+    },
+    project: (frame, state) => baseProject(frame, state),
   },
 };
 

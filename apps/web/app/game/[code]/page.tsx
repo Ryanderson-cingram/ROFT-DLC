@@ -1,10 +1,12 @@
 "use client";
 
-import { use, useEffect } from "react";
+import { use, useEffect, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { selectBgmTrack } from "@roft/client-core";
 import { ArenaView } from "@/components/cartoon/ArenaView";
 import { EnvBackdrop } from "@/components/cartoon/EnvBackdrop";
 import { ResultView } from "@/components/cartoon/ResultView";
+import { useAudio } from "@/lib/audio";
 import { useRoomGameStore } from "@/lib/game-client";
 
 export default function GamePage({ params }: { params: Promise<{ code: string }> }) {
@@ -12,6 +14,7 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
   const code = rawCode.toUpperCase();
   const router = useRouter();
   const { store, state, authError, authRequired } = useRoomGameStore(code);
+  const { syncBgm } = useAudio();
 
   useEffect(() => {
     if (authRequired) {
@@ -28,6 +31,13 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
 
   const snapshot = state?.snapshot;
   const room = state?.room;
+
+  // 牌桌 BGM：由快照纯函数 `selectBgmTrack` 派生（含吟游四曲切换与封印暂停续播），离开牌桌页自动停止
+  const bgmTrack = useMemo(() => (snapshot ? selectBgmTrack(snapshot) : null), [snapshot]);
+  useEffect(() => {
+    syncBgm(bgmTrack);
+  }, [bgmTrack, syncBgm]);
+  useEffect(() => () => syncBgm(null), [syncBgm]);
 
   if (!snapshot || !store || !state) {
     return (

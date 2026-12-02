@@ -85,7 +85,8 @@ export function humanizeEvent(e: ClientEvent, nameOf: NameOf): LogLine | null {
       return line(nameOf(seat), `攒到 ${p.gained} 个魂（共 ${p.souls} 个）`, "skill");
     case "diceRolled": {
       const verb = `${String(p.reason).endsWith("-takeover") ? "重掷" : "掷骰"} ${asList<number>(p.values).join("、")}`;
-      return line(nameOf(seat), p.skillId ? `${skillName(p.skillId)}：${verb}` : verb, "skill");
+      const targetNote = typeof p.target === "number" ? `（目标：${nameOf(p.target)}）` : "";
+      return line(nameOf(seat), `${p.skillId ? `${skillName(p.skillId)}：` : ""}${verb}${targetNote}`, "skill");
     }
     case "diceTakeoverOpened":
       return line(nameOf(asList<number>(p.actors)[0]), "可以重掷这次骰子", "skill");
@@ -126,8 +127,29 @@ export function humanizeEvent(e: ClientEvent, nameOf: NameOf): LogLine | null {
         nameOf(seat),
         `洗牌：全体手牌打乱重分（${asList<number>(p.counts).map((n, i) => `${nameOf(i)} ${n} 张`).join("、")}）`,
       );
-    case "optionChosen":
-      return line(nameOf(seat), `${skillName(p.skillId)}：改唱「${p.key}」`, "skill");
+    case "optionChosen": {
+      const k = String(p.key ?? "");
+      const isColor = k === "R" || k === "G" || k === "B" || k === "Y";
+      if (isColor) {
+        const cardNote = p.card ? `（底牌 ${asCard(p.card)}）` : "";
+        return line(nameOf(seat), `${skillName(p.skillId)}：定色「${colorLabel(k as Color)}」${cardNote}`, "skill");
+      }
+      return line(nameOf(seat), `${skillName(p.skillId)}：改唱「${k}」`, "skill");
+    }
+    case "colorChoiceOpened":
+      return line(
+        nameOf(seat),
+        `${skillName(p.skillId)}：底牌${p.card ? `为 ${asCard(p.card)}` : "无色"}，正在自选颜色`,
+        "skill",
+      );
+    case "seatModifierGranted": {
+      const mods = asList<{ layer?: string; value?: number }>(p.modifiers);
+      const desc = mods
+        .map((m) => (m.layer === "L2" && typeof m.value === "number" ? `摸牌 ${m.value > 0 ? `+${m.value}` : m.value}` : `${m.layer ?? ""} ${m.value ?? ""}`))
+        .filter(Boolean)
+        .join("、");
+      return line(nameOf(seat), `获得永久属性：${desc || "摸牌修正"}`, "skill");
+    }
     case "handOverOpened":
       return line(nameOf(seat), `近卫：最多可交 ${p.max} 张手牌给${nameOf(p.target as number)}`, "skill");
     case "cardsHandedOver":

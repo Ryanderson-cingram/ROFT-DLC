@@ -220,11 +220,47 @@ describe("伤逝的骰子当众掷：发 diceRolled，牌桌与记录看得见�
     expect(types(r)).toEqual(["punishAccepted", "diceRolled", "cardsDrawn"]);
   });
 
-  it("06-Q74 暂按 B：同桌亮着强袭也**不开**接管窗口，当场按点数摸完", () => {
-    const r = eat(openWindow(seated([null, "heart-10", "diamond-1"])), 2, 1, 1);
-    expect(topWindow(r.state)).toBeUndefined();
-    expect(rolledOf(r)?.values).toEqual([2, 1, 1]);
-    expect(r.state.board!.hands[1]).toHaveLength(1 + 4);
+  it("06-Q74 裁定 A：同桌亮着强袭♦1② → 开启 diceTakeover 接管窗口，接管重掷采用新点数、放弃采用原点数", () => {
+    // 1) 强袭选择接管重掷：原掷 [0, 0, 1]（合 1），重掷 [2, 2, 2]（合 6）→ 伤逝者摸 6 张并交回合
+    const opened = eat(openWindow(seated([null, "heart-10", "diamond-1"])), 0, 0, 1);
+    expect(opened.rejected).toBeUndefined();
+    expect(types(opened)).toEqual(["punishAccepted", "diceRolled", "diceTakeoverOpened"]);
+    expect(topWindow(opened.state)?.windowType).toBe("diceTakeover");
+    expect(topWindow(opened.state)?.actors).toEqual([2]);
+    expect(opened.state.board!.punish).toBeDefined();
+    expect(opened.state.board!.hands[1]).toHaveLength(1); // 骰子未定案前不摸牌
+
+    const taken = applyAction(
+      opened.state,
+      { type: "respond", seat: 2, windowId: `w${opened.state.version}:diceTakeover`, choice: "takeover" },
+      ctx(roll(2)),
+    );
+    expect(taken.rejected).toBeUndefined();
+    expect(topWindow(taken.state)).toBeUndefined();
+    expect(types(taken)).toEqual(["diceRolled", "cardsDrawn"]);
+    expect(taken.events[0].public).toMatchObject({
+      seat: 2,
+      reason: "damnation-takeover",
+      values: [2, 2, 2],
+      skillId: "diamond-1",
+    });
+    expect(taken.events[1].public).toEqual({ seat: 1, count: 6, replacedBy: "伤逝" });
+    expect(taken.state.board!.hands[1]).toHaveLength(1 + 6);
+    expect(taken.state.board!.punish).toBeUndefined();
+    expect(taken.state.board!.currentSeat).toBe(2);
+
+    // 2) 强袭选择放弃（pass）：采用原点数 [0, 0, 1] → 伤逝者摸 1 张
+    const passed = applyAction(
+      opened.state,
+      { type: "respond", seat: 2, windowId: `w${opened.state.version}:diceTakeover`, choice: "pass" },
+      ctx(),
+    );
+    expect(passed.rejected).toBeUndefined();
+    expect(topWindow(passed.state)).toBeUndefined();
+    expect(passed.events.map((e) => e.type)).toEqual(["cardsDrawn"]);
+    expect(passed.state.board!.hands[1]).toHaveLength(1 + 1);
+    expect(passed.state.board!.punish).toBeUndefined();
+    expect(passed.state.board!.currentSeat).toBe(2);
   });
 
   it("01-P14：血棘链首打伤逝受罚者 → 先封印、不掷骰、照贡献总和摸；同桌有强袭也不开窗口", () => {

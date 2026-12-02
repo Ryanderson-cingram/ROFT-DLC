@@ -19,6 +19,11 @@ export function extractPlayerStatuses(player: SnapshotPlayer, nameOf?: (seat: nu
       out.push({ kind: "mark", text: st.id });
     }
   }
+  for (const sm of player.seatModifiers ?? []) {
+    if (sm.layer === "L2") {
+      out.push({ kind: "mark", text: `摸牌 ${sm.value > 0 ? `+${sm.value}` : sm.value}` });
+    }
+  }
   for (const [k, v] of Object.entries(player.marks)) {
     if (v > 0) out.push({ kind: "mark", text: `${k} ${v}` });
   }

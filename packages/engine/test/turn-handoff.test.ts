@@ -124,8 +124,22 @@ describe("洗牌①取消与劫营：打断者/取消者不进回合，也没有
   });
 
   it("同一条路径上回合末赋状态照给：八门①发动过的被打断者拿到五彩", () => {
-    const cut = raidBack({ skills: ["spade-8", null, "diamond-10"], revealed: [true, false, true], usedOnce: [{ "1": true }, {}, {}] });
+    const cut = raidBack({
+      skills: ["spade-8", null, "diamond-10"],
+      revealed: [true, false, true],
+      usedOnce: [{ "1": true }, {}, {}],
+      delayedEffects: [{
+        trigger: "turn_ended",
+        seat: 0,
+        sourceSkill: "spade-8",
+        grants: ["五彩"],
+        seatModifiers: [{ layer: "L2", value: 1, source: "八门", sourceSkill: "spade-8" }],
+      }],
+    });
     expect(statusIdsOf(cut.state.board!, 0)).toEqual(["五彩"]);
+    expect(cut.state.board!.seatModifiers?.[0]).toEqual([
+      { layer: "L2", value: 1, source: "八门", sourceSkill: "spade-8" },
+    ]);
   });
 });
 
@@ -294,6 +308,13 @@ describe("叠链接管（stack）完整交接与 UNO 回归", () => {
         skills: ["spade-8", "heart-8", null],
         revealed: [true, true, false],
         usedOnce: [{ "1": true }, {}, {}],
+        delayedEffects: [{
+          trigger: "turn_ended",
+          seat: 0,
+          sourceSkill: "spade-8",
+          grants: ["五彩"],
+          seatModifiers: [{ layer: "L2", value: 1, source: "八门", sourceSkill: "spade-8" }],
+        }],
       },
     );
     s = applyAction(s, { type: "callUno", seat: 0 }, ctx()).state;

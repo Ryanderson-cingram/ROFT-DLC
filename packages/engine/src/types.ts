@@ -1,11 +1,38 @@
 import type { DeepPartial, EngineConfig } from "./config.ts";
 import type { ResolutionFrame, TriggerEvent, TriggerEventOf, TriggerEventType } from "./runtime/types.ts";
-import type { StatusInstance } from "./skills/primitives/status-registry.ts";
+import type { DrawEventFilter } from "./skills/primitives/draw-modifier.ts";
+import type { StatusId, StatusInstance } from "./skills/primitives/status-registry.ts";
 import type { SkillBehavior } from "./skills/types.ts";
 import type { ProjectedWindow, WindowFrame, WindowFrameOf, WindowType } from "./windows/types.ts";
 export type { ResolutionFrame, TriggerEvent, TriggerEventOf, TriggerEventType } from "./runtime/types.ts";
 export type { SkillBehavior } from "./skills/types.ts";
 export type { ProjectedWindow, WindowFrame, WindowFrameOf, WindowType } from "./windows/types.ts";
+
+/**
+ * 座位级永久摸牌修正（独立于技能持有的玩家属性/buff，如八门♠8 回合末赋予的「所有摸牌 +1」，06-Q73）：
+ * - 属于玩家自身属性，不被血棘封印压制，也不随未来技能更换/失去而消失；
+ * - 直接并入 `drawModifiersFor` 走 02 §7 L0–L6 层级归约，零特判。
+ */
+export interface SeatDrawModifier {
+  readonly layer: "L2" | "L3" | "L4" | "L5";
+  readonly value: number;
+  readonly source: string;
+  readonly sourceSkill?: string;
+  readonly appliesTo?: readonly DrawEventFilter[];
+}
+
+/**
+ * 可序列化延迟触发效果（MTG Delayed Triggered Effect）：
+ * 由主动发动按技能定义数据登记，在指定触发点（如回合末 `turn_ended`）一次性结算并消费，
+ * 结算后即刻落地为玩家状态或座位级永久属性，不依赖后续技能状态。
+ */
+export interface DelayedEffect {
+  readonly trigger: "turn_ended";
+  readonly seat: number;
+  readonly sourceSkill?: string;
+  readonly grants?: readonly StatusId[];
+  readonly seatModifiers?: readonly SeatDrawModifier[];
+}
 export type Phase = "lobby" | "dealing" | "turnStart" | "play" | "afterPlay" | "finished";
 
 export type RulePack = "base" | "gods";
@@ -102,6 +129,16 @@ export interface Board {
    * 封印的施加者直接存在 `StatusInstance.bySeat` 中，不再维护平行的 `sealedBy` 账本。
    */
   statuses: StatusInstance[][];
+  /**
+   * 座位级永久摸牌属性（06-Q73：如八门♠8 回合末获得的「所有摸牌 +1」）。
+   * 按座位存；独立于技能本身（封印不停、换/失技能不消失）。缺席 = 尚无座位级修正。
+   */
+  seatModifiers?: SeatDrawModifier[][];
+  /**
+   * 待触发的延迟效果队列（如八门♠8 发动①后待本回合末一次性结算的五彩与 +1）。
+   * 一次性消费，清空后置为 `undefined`。
+   */
+  delayedEffects?: DelayedEffect[];
   /** U1：刚摸到且可打的那张牌；非 null 时本回合只能打它或结束回合。 */
   drawnPlayable?: Card | null;
   punish?: PunishChain;
@@ -165,7 +202,9 @@ export type ResumeSpec =
    */
   | { kind: "nightlord"; seat: number; face: "+4" | null }
   /** 血棘①：`seat` 掷骰放血，`target`（被他封印的那个人）摸等量。 */
-  | { kind: "bloodthorn"; seat: number; target: number };
+  | { kind: "bloodthorn"; seat: number; target: number }
+  /** 伤逝♥10（06-Q74）：`seat` 吃下惩罚时掷骰，经强袭②接管窗口定案后再按点数求和摸牌。 */
+  | { kind: "damnation"; seat: number; chain: PunishChain };
 
 /** P6：每段贡献在打出进链时结算，只作用于自己那一张，所以逐段存。 */
 export interface PunishSegment {
@@ -284,6 +323,8 @@ export interface SnapshotPlayer {
    * 封印施加者直接读取 `{ id: "封印", bySeat }`，不再冗余投影 `sealedBy`。
    */
   statuses: StatusInstance[];
+  /** 座位级永久摸牌属性（06-Q73：如八门回合末赋予的「所有摸牌 +1」），缺席表示无。 */
+  seatModifiers?: SeatDrawModifier[];
   /**
    * V7：本回合发动过主动没有。发动本身有公开事件（`skillActivated`），所以是公开信息；
    * UI 的技能弹窗拿它写「本回合主动 0/1」。

@@ -19,7 +19,7 @@ import { liveDef } from "./live.ts";
 import { SKILL_DATA } from "./draw-passives.ts";
 import type { SkillData } from "./draw-passives.ts";
 import type { SkillEffect } from "./types.ts";
-import type { Board, Color, PunishChain } from "../types.ts";
+import type { Board, Card, Color, PunishChain } from "../types.ts";
 
 /**
  * `seat` 的专精色（没有则 undefined；V3 亮出、P9 封印由 `liveDef` 判）。
@@ -35,18 +35,14 @@ export function specialtyColor(b: Board, seat: number, data: SkillData = SKILL_D
 export const definesColorAtReveal = (e: Pick<SkillEffect, "behavior">) => e.behavior === "specialty_color";
 
 /**
- * 亮出那一刻取哪个色：**摸牌堆最底下那张有色的牌**（无色牌往上顺延）。
- *
- * ⚠️ 04 原文只写「底牌定色」，「底牌」= 摸牌堆底是引擎的读法，见 spec 的收尾清单。
- * 整副牌一张有色的都没有（理论上不可能）→ 定不出色，那就没有专精色。
+ * 亮出那一刻翻看的底牌：**摸牌堆最底下那张牌**（06-Q72 方案 A）。
+ * - 若有色（`card.color !== null`），其颜色直接成为专精色；
+ * - 若无色（变色 / +4 / 毒 / 洗牌，或摸牌堆已空），由亮出者经通用 `chooseColor` 窗口自选任意一色。
  */
-export const colorFromBottom = (b: Board): Color | undefined => {
-  for (let i = b.drawPile.length - 1; i >= 0; i--) {
-    const c = b.drawPile[i].color;
-    if (c) return c;
-  }
-  return undefined;
-};
+export const bottomCard = (b: Board): Card | undefined => b.drawPile[b.drawPile.length - 1];
+
+/** 摸牌堆最底牌的颜色；底牌为无色牌或牌堆空时返回 undefined（触发自选颜色窗口）。 */
+export const colorFromBottom = (b: Board): Color | undefined => bottomCard(b)?.color ?? undefined;
 
 /**
  * 这条惩罚链**这个受罚者**要按几张摸（06-Q67/Q68）。

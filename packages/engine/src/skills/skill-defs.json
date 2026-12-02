@@ -319,8 +319,8 @@
       "name": "专精",
       "suit_rank": "♥9",
       "status": "✅/❓",
-      "summary": "亮出时底牌定色；该色 +2 **打得出但你不摸**（2026-08-02，原 06-Q67；混色链的边界见 Q68）；当前色为你的色可打任意数字；变色只能选你的色；免疫五彩",
-      "caveats": "与古神「变色皆毒」；Q&A A28「抽到变色牌可选任意色」与卡面（3）字面相反（06-Q72）",
+      "summary": "亮出时翻摸牌堆底牌定色（底牌为无色牌则自选任意色，2026-12-02 06-Q72 方案 A）；该色 +2 **打得出但你不摸**（2026-08-02，原 06-Q67；混色链的边界见 Q68）；当前色为你的色可打任意数字；变色只能选你的色；免疫五彩",
+      "caveats": "与古神「变色皆毒」",
       "effects": [
         {
           "key": "on_reveal",
@@ -888,9 +888,9 @@
       "id": "spade-8",
       "name": "八门",
       "suit_rank": "♠8",
-      "status": "✅/❓",
-      "summary": "一次性摸 8 弃 8（不受其他技能），**发动后**回合结束获五彩且所有摸牌+1；只亮出不发动什么都不给（2026-09-13，#15）",
-      "caveats": "+1 从哪一刻起、封印与重获后还在不在（06-Q73）",
+      "status": "✅",
+      "summary": "一次性摸 8 弃 8（不受其他技能），**发动后**该回合结束时永久获五彩且所有摸牌+1（座位级属性，封印不停、不随技能消失，2026-12-02 06-Q73）；只亮出不发动什么都不给",
+      "caveats": null,
       "effects": [
         {
           "key": "1",
@@ -917,29 +917,29 @@
           "behavior": "turn_end_status_grant",
           "window": "turn_end",
           "targeting": "self",
-          "once": "unlimited",
+          "once": "once",
           "stacks_with_turn_limit": false,
           "after_used": "1",
           "grants": [
             "五彩"
           ],
-          "duration": "while_revealed"
+          "duration": "permanent"
         },
         {
           "key": "2b",
           "kind": "passive",
-          "window": "on_draw",
+          "window": "turn_end",
           "values": {
             "L2": 1
           },
           "targeting": "self",
-          "once": "unlimited",
+          "once": "once",
           "stacks_with_turn_limit": false,
           "after_used": "1",
           "modifies": [
             "draw_count"
           ],
-          "duration": "while_revealed",
+          "duration": "permanent",
           "layer": [
             "L2"
           ]

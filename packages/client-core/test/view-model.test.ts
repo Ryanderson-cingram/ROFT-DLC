@@ -6,6 +6,7 @@ import { applyAction, projectView, type Board, type Card, type Color, type Face,
 import {
   buildLogLines,
   buttonLabel,
+  diceCaption,
   diffHand,
   dockSlots,
   draftOptionsOf,
@@ -212,6 +213,124 @@ describe("view-model · 新引擎契约集成测试", () => {
     expect(lines).toEqual([
       { seq: 3, who: "玩家2", what: "喊了 UNO！", kind: "uno" },
       { seq: 2, who: "牌桌", what: "开局：每人 7 张", kind: "system" },
+    ]);
+  });
+
+  it("血棘等指定目标掷骰：diceCaption 与 buildLogLines 统一带出目标名（#15-1）；无 target 时不赘述", () => {
+    expect(
+      diceCaption({ seat: 0, target: 2, reason: "bloodthorn-drain", skillId: "diamond-2" }, nameOf),
+    ).toBe("血棘掷骰 · 玩家1 → 玩家3");
+    expect(
+      diceCaption({ seat: 1, reason: "damnation", skillId: "heart-10" }, nameOf),
+    ).toBe("伤逝掷骰 · 玩家2");
+
+    const lines = buildLogLines(
+      [
+        {
+          seq: 10,
+          roomVersion: 4,
+          type: "diceRolled",
+          public: { seat: 0, target: 2, reason: "bloodthorn-drain", skillId: "diamond-2", values: [2] },
+        },
+        {
+          seq: 11,
+          roomVersion: 5,
+          type: "diceRolled",
+          public: { seat: 1, reason: "damnation", skillId: "heart-10", values: [1, 0] },
+        },
+      ],
+      nameOf,
+    );
+    expect(lines).toEqual([
+      { seq: 11, who: "玩家2", what: "伤逝：掷骰 1、0", kind: "skill" },
+      { seq: 10, who: "玩家1", what: "血棘：掷骰 2（目标：玩家3）", kind: "skill" },
+    ]);
+  });
+
+  it("dockSlots 通用技能不可用原因派生：按定义 reveal_when / 状态抑制 / 被动类型自动生成（#15-2 零特判）", () => {
+    // 1) 未亮出且手牌不足 reveal_when.hand_at_least（数据驱动）
+    const unrevealedShort = projectView(
+      makeTable([[c("R", "1"), c("B", "2")], [c("Y", "3")], [c("G", "4")]], {
+        skills: ["heart-5", null, null],
+        revealed: [false, false, false],
+      }),
+      0,
+    );
+    expect(dockSlots(unrevealedShort, nameOf).skill.disabled).toBe(true);
+    expect(dockSlots(unrevealedShort, nameOf).skill.reason).toContain("手牌需满 10 张");
+    expect(dockSlots(unrevealedShort, nameOf).skill.reason).toContain("2/10");
+
+    // 2) 被动技能已亮出且未封印
+    const revealedPassive = projectView(
+      makeTable([[c("R", "1")], [c("Y", "3")], [c("G", "4")]], {
+        skills: ["heart-5", null, null],
+        revealed: [true, false, false],
+      }),
+      0,
+    );
+    expect(dockSlots(revealedPassive, nameOf).skill.reason).toContain("被动技能已生效");
+
+    // 3) 处于抑制技能的状态（STATUS_REGISTRY.suppressesSkills）
+    const sealed = projectView(
+      makeTable([[c("R", "1")], [c("Y", "3")], [c("G", "4")]], {
+        skills: ["heart-5", null, null],
+        revealed: [true, false, false],
+        statuses: [[{ id: "封印", bySeat: 1, sourceSkill: "diamond-2" }], [], []],
+      }),
+      0,
+    );
+    expect(dockSlots(sealed, nameOf).skill.reason).toContain("技能封印中");
+  });
+
+  it("06-Q72 / 06-Q73：chooseColor 窗口提示、无色底牌/定色日志、座位永久属性日志", () => {
+    // 1) chooseColor 窗口 sayFor 文案（本人 vs 旁观者）
+    const base = makeTable([[c("R", "1")], [c("Y", "3")], [c("G", "4")]], {
+      skills: ["heart-9", null, null],
+      revealed: [false, false, false],
+      drawPile: [c(null, "wild")],
+    });
+    const opened = applyAction(base, { type: "revealSkill", seat: 0 }, {
+      now: "2026-07-28T12:00:00.000Z",
+      rng: () => 0.5,
+    }).state;
+    const selfSnap = projectView(opened, 0);
+    const otherSnap = projectView(opened, 1);
+    expect(sayFor(selfSnap, nameOf)).toContain("底牌为无色牌");
+    expect(sayFor(otherSnap, nameOf)).toContain("玩家1");
+    expect(sayFor(otherSnap, nameOf)).toContain("选择颜色");
+
+    // 2) 日志格式化：colorChoiceOpened / optionChosen（颜色 vs 曲目） / seatModifierGranted
+    const lines = buildLogLines(
+      [
+        {
+          seq: 20,
+          roomVersion: 6,
+          type: "colorChoiceOpened",
+          public: { seat: 0, skillId: "heart-9", card: { color: null, face: "wild" } },
+        },
+        {
+          seq: 21,
+          roomVersion: 7,
+          type: "optionChosen",
+          public: { seat: 0, skillId: "heart-9", key: "G" },
+        },
+        {
+          seq: 22,
+          roomVersion: 8,
+          type: "seatModifierGranted",
+          public: {
+            seat: 1,
+            skillId: "spade-8",
+            modifiers: [{ layer: "L2", value: 1, source: "八门", sourceSkill: "spade-8" }],
+          },
+        },
+      ],
+      nameOf,
+    );
+    expect(lines).toEqual([
+      { seq: 22, who: "玩家2", what: "获得永久属性：摸牌 +1", kind: "skill" },
+      { seq: 21, who: "玩家1", what: "专精：定色「绿」", kind: "skill" },
+      { seq: 20, who: "玩家1", what: "专精：底牌为 无色 变色，正在自选颜色", kind: "skill" },
     ]);
   });
 });

@@ -1,7 +1,7 @@
-import type { Action, ClientSnapshot } from "@roft/engine";
+import { loadedSkills, STATUS_REGISTRY, type Action, type ClientSnapshot } from "@roft/engine";
 import { buttonLabel, handHint, sayFor, type NameOf } from "./hud-copy.ts";
 import { costActionsOf, isAssaultPlay } from "./legal.ts";
-import { isStealSwapEffect } from "./skills.ts";
+import { isStealSwapEffect, skillById } from "./skills.ts";
 import { hasPlayerStatus } from "./status.ts";
 
 export type SlotTone = "primary" | "danger" | "ghost";
@@ -97,6 +97,40 @@ function fill(name: SlotName, actions: Action[], s: ClientSnapshot, nameOf: Name
   };
 }
 
+/** 通用技能不可用原因派生（纯数据驱动，读取技能定义 `reveal_when` / `kind` 与 `STATUS_REGISTRY`，零技能 ID 硬编码）。 */
+function deriveSkillDisabledReason(s: ClientSnapshot, nameOf: NameOf, yourMove: boolean): string {
+  const w = s.activeWindow;
+  const you = s.players.find((p) => p.seat === s.youSeat);
+  if (!you?.skillId) return "你还没有技能";
+
+  const suppressedByStatus = you.statuses.some((st) => STATUS_REGISTRY[st.id]?.suppressesSkills);
+  if (suppressedByStatus) return "技能封印中（链首发起惩罚或血棘改封后解封）";
+
+  const pair = s.alliance?.allied ? s.alliance.seats : null;
+  const ally = pair?.includes(s.youSeat) ? pair.find((x) => x !== s.youSeat) : undefined;
+  const allyPlayer = ally !== undefined ? s.players.find((p) => p.seat === ally) : undefined;
+  if (hasPlayerStatus(allyPlayer, "封印")) return "盟友被封，结盟暂时失效";
+
+  if (w?.type === "punishStack") return "惩罚回合不能用主动技能";
+
+  const def = loadedSkills.byId.get(you.skillId);
+  const copy = skillById(you.skillId);
+  if (!you.revealed) {
+    const minHand = def?.reveal_when?.hand_at_least;
+    if (typeof minHand === "number" && s.yourHand.length < minHand) {
+      return `手牌需满 ${minHand} 张才能亮出（当前 ${s.yourHand.length}/${minHand}）`;
+    }
+    if (!yourMove) return "轮到你的回合才能亮出技能";
+    return "当前时机无法亮出技能";
+  }
+
+  if (copy?.kind === "被动") return "被动技能已生效，满足条件自动触发";
+  if (you.activatedThisTurn) return "本回合已发动过主动技能";
+  if (!yourMove) return sayFor(s, nameOf);
+  if (s.phase !== "turnStart") return "主动技能仅限回合开始阶段发动";
+  return "当前条件不满足，暂无法发动";
+}
+
 /**
  * 命令坞三固定槽位计算（完全平台无关，供 Web 与 Taro 4 共用）。
  */
@@ -107,37 +141,24 @@ export function dockSlots(s: ClientSnapshot, nameOf: NameOf): DockSlots {
     s.phase !== "finished" &&
     (w ? w.type !== "skillDraft" && w.actors.includes(s.youSeat) : s.currentSeat === s.youSeat);
 
+  const skillReason = deriveSkillDisabledReason(s, nameOf, yourMove);
+  const skillActions = s.legalActions.filter(isSkillAction);
+
   if (!yourMove) {
     const reason = sayFor(s, nameOf);
     return {
-      skill: fill("skill", [], s, nameOf, reason),
+      skill: fill("skill", skillActions, s, nameOf, skillReason),
       main: fill("main", [], s, nameOf, reason),
       yield: fill("yield", [], s, nameOf, reason),
     };
   }
 
   const hasCostCards = costActionsOf(s).size > 0;
-  const you = s.players.find((p) => p.seat === s.youSeat);
-  const pair = s.alliance?.allied ? s.alliance.seats : null;
-  const ally = pair?.includes(s.youSeat) ? pair.find((x) => x !== s.youSeat) : undefined;
-  const allyPlayer = ally !== undefined ? s.players.find((p) => p.seat === ally) : undefined;
-  const allySealed = hasPlayerStatus(allyPlayer, "封印");
-
-  const skillReason = hasPlayerStatus(you, "封印")
-    ? "技能封印中"
-    : allySealed
-      ? "盟友被封，结盟暂时失效"
-      : w?.type === "punishStack"
-        ? "惩罚回合不能用主动技能"
-        : !you?.skillId
-          ? "你还没有技能"
-          : "现在不能发动技能";
-
   const handPick = w?.type === "swapReturn" || w?.type === "drawDiscard" || w?.type === "handOver";
   const mainReason = handPick ? sayFor(s, nameOf) : handHint(s, false);
 
   return {
-    skill: fill("skill", s.legalActions.filter(isSkillAction), s, nameOf, skillReason),
+    skill: fill("skill", skillActions, s, nameOf, skillReason),
     main: fill("main", s.legalActions.filter((a) => isMainAction(a, s, hasCostCards)), s, nameOf, mainReason),
     yield: fill("yield", s.legalActions.filter(isYieldAction), s, nameOf, sayFor(s, nameOf)),
   };

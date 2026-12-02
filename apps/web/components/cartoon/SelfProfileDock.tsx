@@ -12,6 +12,8 @@ export interface SelfProfileDockProps {
   skillSlot: Slot;
   onInspectSelf: () => void;
   onDispatchSkill: (action: Action) => void;
+  /** 点击当前不可用的技能按钮时反馈通用不可用原因（适配移动端无 hover title 场景）。 */
+  onDisabledHint?: (reason: string) => void;
 }
 
 /**
@@ -26,6 +28,7 @@ export function SelfProfileDock({
   skillSlot,
   onInspectSelf,
   onDispatchSkill,
+  onDisabledHint,
 }: SelfProfileDockProps) {
   const [popoverOpen, setPopoverOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
@@ -60,7 +63,10 @@ export function SelfProfileDock({
   }, [popoverOpen]);
 
   const handleCastClick = () => {
-    if (skillSlot.disabled || skillSlot.actions.length === 0) return;
+    if (skillSlot.disabled || skillSlot.actions.length === 0) {
+      if (skillSlot.reason) onDisabledHint?.(skillSlot.reason);
+      return;
+    }
     if (skillSlot.actions.length === 1) {
       setPopoverOpen(false);
       onDispatchSkill(skillSlot.actions[0]);
@@ -142,8 +148,8 @@ export function SelfProfileDock({
 
       <button
         type="button"
-        className="btn btn--gold btn--sm self-cast-btn"
-        disabled={skillSlot.disabled}
+        className={`btn btn--gold btn--sm self-cast-btn${skillSlot.disabled ? " is-disabled" : ""}`}
+        aria-disabled={skillSlot.disabled}
         title={skillSlot.disabled ? skillSlot.reason : skillSlot.label}
         onClick={handleCastClick}
         data-testid="self-cast-btn"

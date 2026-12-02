@@ -36,7 +36,8 @@ export type WindowType =
   | "drawOffer"
   | "alliance"
   | "handOver"
-  | "shuffleCancel";
+  | "shuffleCancel"
+  | "chooseColor";
 
 /**
  * 窗口结算语义：
@@ -153,6 +154,13 @@ export type ShuffleCancelWindowFrame = WindowFrameBase<
   { choice?: ShuffleChoice }
 >;
 
+/** 通用四色选色窗口（如专精♥9 亮出翻到无色底牌时自选专精色，06-Q72 方案 A）。只暴露牌面与颜色，不暴露牌堆暗牌内部 id。 */
+export type ChooseColorWindowFrame = WindowFrameBase<
+  "chooseColor",
+  { seat: number; skillId: string; revealedCard?: Pick<Card, "color" | "face"> },
+  Record<string, never>
+>;
+
 export type WindowFrame =
   | SkillDraftWindowFrame
   | PunishStackWindowFrame
@@ -164,7 +172,8 @@ export type WindowFrame =
   | DrawOfferWindowFrame
   | AllianceWindowFrame
   | HandOverWindowFrame
-  | ShuffleCancelWindowFrame;
+  | ShuffleCancelWindowFrame
+  | ChooseColorWindowFrame;
 
 export type WindowFrameOf<T extends WindowType> = Extract<WindowFrame, { windowType: T }>;
 

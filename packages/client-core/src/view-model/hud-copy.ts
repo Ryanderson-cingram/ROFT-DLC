@@ -55,11 +55,14 @@ export function sayFor(s: ClientSnapshot, nameOf: NameOf): string {
       return `${nameOf(s.dice?.seat ?? 0)}掷出了 ${s.dice?.values.join("、") ?? "?"}：你可以重掷同样数量并采用你的结果`;
     if (w.type === "interrupt")
       return `${nameOf(s.currentSeat ?? 0)}刚摆下一张：点高亮的牌打断这一轮，或者放弃`;
+    if (w.type === "chooseColor")
+      return "底牌为无色牌：请任选一种颜色作为你的专精色";
     return `等待你响应：${nameOf(s.currentSeat ?? 0)}打出了牌，这一轮只等你要不要打断`;
   }
 
   if (w?.type === "shuffleCancel") return "等其他人决定要不要取消这次洗牌，其他操作先停下";
   if (w?.type === "alliance") return "等其他人决定要不要相应结盟，其他操作先停下";
+  if (w?.type === "chooseColor") return `等${w.actors.map(nameOf).join("、")}选择颜色，其他操作先停下`;
   if (w) return `等${w.actors.map(nameOf).join("、")}响应，其他操作先停下`;
   if (!yourTurn) return `${nameOf(s.currentSeat ?? 0)}的回合，等一等`;
   if (s.drawnPlayable) return "刚摸到的这张能打：打它，或者结束回合";

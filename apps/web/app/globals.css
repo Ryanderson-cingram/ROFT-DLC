@@ -463,3 +463,77 @@ button {
   border: 1px solid rgba(198, 174, 245, 0.22);
   font-size: 13px;
 }
+
+/* 顶部声音控制按钮与独立 SFX/BGM 混音浮层 */
+.audio-control {
+  position: relative;
+}
+.audio-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: 236px;
+  padding: 12px;
+  border-radius: 18px;
+  background: linear-gradient(165deg, rgba(46, 30, 92, 0.96), rgba(20, 13, 48, 0.98));
+  border: 2px solid rgba(200, 176, 248, 0.55);
+  box-shadow: 0 6px 0 #0c0820, 0 14px 28px rgba(5, 3, 18, 0.65);
+  display: grid;
+  gap: 12px;
+}
+.audio-row {
+  display: grid;
+  gap: 7px;
+}
+.audio-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.audio-row-head strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink-light);
+}
+.audio-row-head small {
+  display: block;
+  margin-top: 1px;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+.audio-toggle {
+  min-width: 44px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(198, 174, 245, 0.45);
+  background: rgba(24, 17, 54, 0.9);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.audio-toggle.is-on {
+  border-color: var(--gold);
+  background: linear-gradient(180deg, #ffe37d, #f0ae34);
+  color: var(--ink-dark);
+}
+.audio-slider {
+  width: 100%;
+  accent-color: var(--gold);
+  cursor: pointer;
+}
+.audio-slider:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* 通用不可用技能按钮态：保持与 disabled 一致视觉，但允许移动端点击弹出不可用原因轻提示 */
+.self-cast-btn[aria-disabled="true"] {
+  opacity: 0.48;
+  filter: saturate(0.45);
+  cursor: help;
+}

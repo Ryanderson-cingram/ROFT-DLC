@@ -13,6 +13,8 @@ import {
   type PendingInput,
 } from "@roft/client-core";
 import { UNO_COLORS } from "@roft/design-tokens";
+import { DICE_LAND_DELAY_MS } from "@roft/client-core";
+import { useAudio } from "@/lib/audio";
 import { DiceStage } from "./DiceStage";
 
 const DECLARE_FACES: readonly Face[] = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
@@ -48,14 +50,63 @@ export function BurstOverlay({
   onPickDeclare,
   onCancelPending,
 }: BurstOverlayProps) {
+  const { playSfx, playBatch } = useAudio();
   const [declareColor, setDeclareColor] = useState<Color>("R");
   const [nowMs, setNowMs] = useState(() => Date.now());
   const windowTotalRef = useRef<{ id: string; totalMs: number } | null>(null);
+  const lastWindowIdRef = useRef<string | null>(null);
+  const lastDiceRollKeyRef = useRef<string | number | null>(null);
+  const lastTickSecRef = useRef<number | null>(null);
 
   const w = snapshot.activeWindow;
   const isMyWindow = Boolean(w && w.type !== "skillDraft" && w.actors.includes(snapshot.youSeat));
   const deadlineMs = isMyWindow && w?.deadline ? Date.parse(w.deadline) : null;
   const validDeadline = deadlineMs !== null && Number.isFinite(deadlineMs) ? deadlineMs : null;
+
+  useEffect(() => {
+    if (!isMyWindow || !w) {
+      lastWindowIdRef.current = null;
+      lastTickSecRef.current = null;
+      return;
+    }
+    if (lastWindowIdRef.current !== w.id) {
+      lastWindowIdRef.current = w.id;
+      lastTickSecRef.current = null;
+      if (w.type !== "diceTakeover" && w.type !== "punishStack") {
+        playSfx("window_open");
+      }
+    }
+  }, [isMyWindow, w, playSfx]);
+
+  // 本人交互式 `diceTakeover` 舞台承接了起手掷骰（cue-sequencer 自动消除了背景 cue），此处同步发骰音
+  const interactiveDiceKey =
+    isMyWindow && w?.type === "diceTakeover" && snapshot.dice && snapshot.dice.values.length > 0
+      ? (snapshot.dice.rolledAt ?? snapshot.version)
+      : null;
+  useEffect(() => {
+    if (interactiveDiceKey === null) {
+      lastDiceRollKeyRef.current = null;
+      return;
+    }
+    if (lastDiceRollKeyRef.current === interactiveDiceKey) return;
+    lastDiceRollKeyRef.current = interactiveDiceKey;
+    playBatch([
+      { id: "dice_roll" },
+      { id: "dice_land", delayMs: DICE_LAND_DELAY_MS },
+    ]);
+  }, [interactiveDiceKey, playBatch]);
+
+  // 响应窗口最后 5 秒每秒滴答警示
+  useEffect(() => {
+    if (!isMyWindow || validDeadline === null) return;
+    const left = Math.max(0, validDeadline - nowMs);
+    if (left <= 0 || left > 5000) return;
+    const sec = Math.ceil(left / 1000);
+    if (lastTickSecRef.current !== sec) {
+      lastTickSecRef.current = sec;
+      playSfx({ id: "countdown_tick", pitch: sec <= 2 ? 1.12 : 1.0 });
+    }
+  }, [isMyWindow, validDeadline, nowMs, playSfx]);
 
   useEffect(() => {
     if (!validDeadline || !w) return;
@@ -88,7 +139,10 @@ export function BurstOverlay({
                 className={`petal petal--${value}${isOnlyAllowed ? " is-only-allowed" : ""}`}
                 disabled={disabled}
                 onClick={() => {
-                  if (!disabled) onPickColor(value);
+                  if (!disabled) {
+                    playSfx("color_pick");
+                    onPickColor(value);
+                  }
                 }}
               >
                 {label}
@@ -192,7 +246,51 @@ export function BurstOverlay({
   const leftMs = validDeadline !== null ? Math.max(0, validDeadline - nowMs) : null;
   const ratio = leftMs !== null ? Math.min(1, leftMs / totalMs) : 0;
 
-  // 4. 惩罚叠链窗口（+2/+4/+8...）：展示脉冲总数 + 分段链 + 倒计时 + 吃下按钮；可叠牌保留在遮罩之上
+  // 4. 通用四色选色窗口（如专精♥9 亮出翻到无色底牌时自选专精色，06-Q72 方案 A）
+  if (w.type === "chooseColor") {
+    const byColor = new Map(respondActions.map((a) => [a.choice, a]));
+    return (
+      <>
+        <div className="focus-scrim is-open" aria-hidden="true" />
+        <div className="burst-stage" role="dialog" aria-modal="true" aria-label="选择颜色">
+          <strong style={{ fontSize: 16, color: "var(--gold-hi)", textAlign: "center" }}>
+            {sayFor(snapshot, nameOf)}
+          </strong>
+          {leftMs !== null ? (
+            <div className="timer-row">
+              <div className="timer-track">
+                <div className="timer-fill" style={{ transform: `scaleX(${ratio.toFixed(3)})` }} />
+              </div>
+              <span className="timer-num">{Math.ceil(leftMs / 1000)}s</span>
+            </div>
+          ) : null}
+          <div className="color-wheel" style={{ position: "static", transform: "none" }}>
+            {COLORS.map(({ value, label }) => {
+              const act = byColor.get(value);
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  className={`petal petal--${value}`}
+                  disabled={!act}
+                  onClick={() => {
+                    if (act) {
+                      playSfx("color_pick");
+                      onDispatch(act);
+                    }
+                  }}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  // 5. 惩罚叠链窗口（+2/+4/+8...）：展示脉冲总数 + 分段链 + 倒计时 + 吃下按钮；可叠牌保留在遮罩之上
   if (w.type === "punishStack" && snapshot.punish) {
     const chain = snapshot.punish;
     const acceptActions = respondActions.filter(

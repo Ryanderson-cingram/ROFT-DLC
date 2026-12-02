@@ -1,7 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import type { Action, Card, ClientSnapshot, Color, Face, ShuffleChoice, SkillBehavior } from "@roft/engine";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  STATUS_REGISTRY,
+  type Action,
+  type Card,
+  type ClientSnapshot,
+  type Color,
+  type Face,
+  type ShuffleChoice,
+  type SkillBehavior,
+} from "@roft/engine";
 import type { ClientEvent, RoomMember } from "@roft/protocol";
 import {
   buildLogLines,
@@ -15,6 +24,8 @@ import {
   inFlightPlayCardIds,
   isAssaultPlay,
   isSkillBoostPlay,
+  planCueAudio,
+  planExtraEventAudio,
   playableIds,
   sayFor,
   selectPresentationFrame,
@@ -26,6 +37,8 @@ import {
   type PendingInput,
 } from "@roft/client-core";
 import { ARENA_ORBIT_SVG_URI, skillArtBackgroundStyle, skillVisualOf, UNO_COLORS } from "@roft/design-tokens";
+import { useAudio } from "@/lib/audio";
+import { AudioControl } from "./AudioControl";
 import { BurstOverlay } from "./BurstOverlay";
 import { DiceStage } from "./DiceStage";
 import { DraftModal } from "./DraftModal";
@@ -102,6 +115,7 @@ export function ArenaView({
   onAckCue,
   onClearError,
 }: ArenaViewProps) {
+  const { playSfx, playBatch } = useAudio();
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
   const [inspectSeat, setInspectSeat] = useState<number | null>(null);
   const [logOpen, setLogOpen] = useState(false);
@@ -111,15 +125,30 @@ export function ArenaView({
   const [slamDir, setSlamDir] = useState<SlamDirection>("self");
   const [drawFly, setDrawFly] = useState<{ key: string; dir: SeatPlacement } | null>(null);
   const [shaking, setShaking] = useState(false);
+  const [hintText, setHintText] = useState<string | null>(null);
   const [localAckedIds, setLocalAckedIds] = useState<Set<string>>(() => new Set());
   const prevDirRef = useRef(snapshot.direction);
+  const seenSpotlightRef = useRef<string | null>(null);
+  const seenBannerRef = useRef<string | null>(null);
   const seenAmbientRef = useRef<Set<string>>(new Set());
+  const lastSeenEventSeqRef = useRef<number>(events.length > 0 ? events[events.length - 1].seq : 0);
+  const prevIsMyTurnRef = useRef<boolean>(snapshot.currentSeat === snapshot.youSeat && !snapshot.activeWindow);
   const ambientTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   const onAckCueRef = useRef(onAckCue);
   onAckCueRef.current = onAckCue;
   const freshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showHint = useCallback((text: string) => {
+    setHintText(text);
+    if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
+    hintTimerRef.current = setTimeout(() => {
+      setHintText(null);
+      hintTimerRef.current = null;
+    }, 2800);
+  }, []);
 
   useEffect(() => {
     if (prevDirRef.current !== snapshot.direction) {
@@ -255,16 +284,24 @@ export function ArenaView({
   useEffect(() => {
     const spotlight = frame.spotlight;
     if (!spotlight) return;
+    if (seenSpotlightRef.current !== spotlight.id) {
+      seenSpotlightRef.current = spotlight.id;
+      playBatch(planCueAudio(spotlight, snapshot.youSeat));
+    }
     const t = setTimeout(() => {
       acknowledgeCue(spotlight.id);
     }, Math.max(120, spotlight.durationMs));
     return () => clearTimeout(t);
-  }, [frame.spotlight?.id, frame.spotlight?.durationMs]);
+  }, [frame.spotlight?.id, frame.spotlight?.durationMs, snapshot.youSeat, playBatch]);
 
   // 严格 FIFO 消费非阻断横幅队头（UNO 爆字 / 技能发动 / 状态变更）
   useEffect(() => {
     const banner = frame.banner;
     if (!banner) return;
+    if (seenBannerRef.current !== banner.id) {
+      seenBannerRef.current = banner.id;
+      playBatch(planCueAudio(banner, snapshot.youSeat));
+    }
     if (banner.kind === "uno_alert") {
       setShaking(true);
       if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
@@ -274,7 +311,7 @@ export function ArenaView({
       acknowledgeCue(banner.id);
     }, Math.max(120, banner.durationMs));
     return () => clearTimeout(t);
-  }, [frame.banner?.id, frame.banner?.durationMs]);
+  }, [frame.banner?.id, frame.banner?.durationMs, snapshot.youSeat, playBatch]);
 
   // 即时环境通道（飞牌方向 / 摸牌入位 / 对手摸牌飞背 / 惩罚桌震）不阻塞中心舞台
   useEffect(() => {
@@ -287,6 +324,7 @@ export function ArenaView({
         const first = seenAmbientRef.current.values().next().value;
         if (first) seenAmbientRef.current.delete(first);
       }
+      playBatch(planCueAudio(cue, snapshot.youSeat));
 
       if (cue.kind === "card_play") {
         setSlamDir(seatDirectionMap.get(cue.seat) ?? "self");
@@ -318,7 +356,18 @@ export function ArenaView({
       }, Math.max(120, cue.durationMs));
       ambientTimersRef.current.add(t);
     }
-  }, [frame.ambient, seatDirectionMap, snapshot.youSeat]);
+  }, [frame.ambient, seatDirectionMap, snapshot.youSeat, playBatch]);
+
+  // 补充事件流音效（严禁补播 room.sync 历史全量，仅对 seq 严格递增的新增量事件发声）
+  useEffect(() => {
+    if (events.length === 0) return;
+    const prevMax = lastSeenEventSeqRef.current;
+    const fresh = events.filter((ev) => ev.seq > prevMax);
+    if (fresh.length === 0) return;
+    lastSeenEventSeqRef.current = fresh[fresh.length - 1].seq;
+    const cmds = planExtraEventAudio(fresh, snapshot.youSeat);
+    if (cmds.length > 0) playBatch(cmds);
+  }, [events, snapshot.youSeat, playBatch]);
 
   useEffect(() => {
     const ambientTimers = ambientTimersRef.current;
@@ -328,6 +377,7 @@ export function ArenaView({
       if (freshTimerRef.current) clearTimeout(freshTimerRef.current);
       if (flyTimerRef.current) clearTimeout(flyTimerRef.current);
       if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
+      if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
     };
   }, []);
 
@@ -381,6 +431,7 @@ export function ArenaView({
 
   const handleCardClick = (card: Card) => {
     if (isMultiPending) {
+      playSfx(multiPickedIds.includes(card.id) ? "card_deselect" : "card_select");
       onTogglePendingCard(card.id);
       return;
     }
@@ -399,6 +450,7 @@ export function ArenaView({
       }
       return;
     }
+    playSfx("card_select");
     setSelectedCardId(card.id);
   };
 
@@ -415,6 +467,7 @@ export function ArenaView({
     ) {
       return;
     }
+    playSfx("card_deselect");
     setSelectedCardId(null);
   };
 
@@ -459,12 +512,21 @@ export function ArenaView({
     }
   }, [selectedCardId, handPlayableSet]);
 
+  // 轮到自己回合的清脆提示音（仅在 false -> true 跃迁时触发）
+  useEffect(() => {
+    if (isMyTurn && !prevIsMyTurnRef.current) {
+      playSfx("turn_yours");
+    }
+    prevIsMyTurnRef.current = isMyTurn;
+  }, [isMyTurn, playSfx]);
+
   // 错误提示 3.5 秒后自动消散
   useEffect(() => {
     if (!error) return;
+    playSfx("ui_error");
     const t = setTimeout(() => onClearError(), 3500);
     return () => clearTimeout(t);
-  }, [error, onClearError]);
+  }, [error, onClearError, playSfx]);
 
   const inspectedPlayer =
     inspectSeat !== null ? snapshot.players.find((p) => p.seat === inspectSeat) ?? null : null;
@@ -503,10 +565,14 @@ export function ArenaView({
             type="button"
             className="icon-btn icon-btn--square"
             aria-label="行动记录"
-            onClick={() => setLogOpen(true)}
+            onClick={() => {
+              playSfx("ui_modal");
+              setLogOpen(true);
+            }}
           >
             ☰
           </button>
+          <AudioControl />
           {connectionText ? <span className="room-pill">{connectionText}</span> : null}
         </div>
 
@@ -712,6 +778,14 @@ export function ArenaView({
               {isSwapReturn ? (
                 <span className="room-pill">{sayFor(snapshot, nameOf)}</span>
               ) : null}
+              {isMyTurn &&
+              !isSwapReturn &&
+              !isPenaltyStage &&
+              youPlayer.statuses.some((st) => STATUS_REGISTRY[st.id]?.suppressesSkills) ? (
+                <span className="room-pill" data-testid="turn-status-hint">
+                  {sayFor(snapshot, nameOf)}
+                </span>
+              ) : null}
               {mustDraw && drawAction ? (
                 <button
                   type="button"
@@ -754,6 +828,7 @@ export function ArenaView({
             skillSlot={slots.skill}
             onInspectSelf={() => setInspectSeat(youPlayer.seat)}
             onDispatchSkill={onDispatch}
+            onDisabledHint={showHint}
           />
 
           <HandRail
@@ -974,6 +1049,16 @@ export function ArenaView({
           style={{ pointerEvents: "auto" }}
         >
           {error.text}
+        </div>
+      ) : hintText ? (
+        <div
+          className="turn-toast"
+          role="status"
+          data-testid="hint-toast"
+          onClick={() => setHintText(null)}
+          style={{ pointerEvents: "auto" }}
+        >
+          {hintText}
         </div>
       ) : null}
     </div>

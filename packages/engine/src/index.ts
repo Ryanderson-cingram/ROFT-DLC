@@ -383,6 +383,7 @@ export function projectView(state: GameState, seat: number): ClientSnapshot {
       marks: b?.marks[i] ?? {},
       marksSpent: b?.marksSpent?.[i] ?? {},
       statuses: b ? b.statuses[i] : [],
+      ...(b?.seatModifiers?.[i]?.length ? { seatModifiers: b.seatModifiers[i] } : {}),
       activatedThisTurn: b?.activatedThisTurn[i] ?? false,
       ascensions: 0,
     })),

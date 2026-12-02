@@ -12,10 +12,10 @@
  * 另钉一条**没有**的：专精不带并列♥4 的多打权利（#15-4）。
  */
 import { describe, expect, it } from "vitest";
-import { applyAction, legalActions, projectView, statusIdsOf } from "../../src/index.ts";
+import { applyAction, legalActions, projectView, statusIdsOf, topWindow, topWindowOf } from "../../src/index.ts";
 import { canGrantStatus, grantStatus } from "../../src/skills/primitives/statuses.ts";
 import { punishBase, specialtyColor } from "../../src/skills/specialty.ts";
-import { card, ctx, table } from "../helpers.ts";
+import { card, ctx, ctxAfter, table } from "../helpers.ts";
 import type { BoardPatch } from "../helpers.ts";
 import type { Card, Color, GameState, PunishChain } from "../../src/types.ts";
 
@@ -62,21 +62,99 @@ const drewCounts = (r: { events: { type: string; public?: Record<string, unknown
   r.events.filter((e) => e.type === "cardsDrawn").map((e) => e.public!.count);
 
 describe("① 亮出时底牌定色", () => {
-  it("亮出那一刻取摸牌堆最底下那张的颜色，存进 chosen", () => {
-    const s = seated({ revealed: [false, false, false], drawPile: pileWithBottom(card("Y", "4")) });
+  it("亮出那一刻取摸牌堆最底下那张的颜色，存进 chosen 并公开 optionChosen", () => {
+    const bottom = card("Y", "4");
+    const s = seated({ revealed: [false, false, false], drawPile: pileWithBottom(bottom) });
     const r = applyAction(s, { type: "revealSkill", seat: 0 }, ctx());
     expect(r.rejected).toBeUndefined();
+    expect(topWindow(r.state)).toBeUndefined();
     expect(r.state.board!.chosen).toEqual({ "heart-9": { key: "Y", seat: 0 } });
+    expect(r.events.find((e) => e.type === "optionChosen")?.public).toEqual({
+      seat: 0,
+      skillId: "heart-9",
+      key: "Y",
+      card: { color: "Y", face: "4" },
+    });
     expect(specialtyColor(r.state.board!, 0)).toBe("Y");
   });
 
-  it("底下是无色牌就往上顺延到第一张有色的", () => {
-    const s = seated({
-      revealed: [false, false, false],
-      drawPile: [card("G", "1"), card("R", "6"), card(null, "+4"), card(null, "wild")],
+  it("06-Q72 方案 A：底牌是无色牌（wild / +4 / poison / shuffle）→ 开 chooseColor 窗口四色任选，且后续变色牌仍锁定该色", () => {
+    const bottomWild = card(null, "wild");
+    const s = seated(
+      {
+        revealed: [false, false, false],
+        drawPile: [card("G", "1"), card("R", "6"), card(null, "+4"), bottomWild],
+      },
+      [card(null, "wild"), card("R", "3")],
+    );
+    const opened = applyAction(s, { type: "revealSkill", seat: 0 }, ctx());
+    expect(opened.rejected).toBeUndefined();
+    expect(opened.state.board!.chosen).toBeUndefined();
+    expect(topWindow(opened.state)?.windowType).toBe("chooseColor");
+    expect(topWindowOf(opened.state, "chooseColor")?.publicContext).toEqual({
+      seat: 0,
+      skillId: "heart-9",
+      revealedCard: { color: null, face: "wild" },
     });
-    expect(applyAction(s, { type: "revealSkill", seat: 0 }, ctx()).state.board!.chosen)
-      .toEqual({ "heart-9": { key: "R", seat: 0 } });
+    expect(opened.events.find((e) => e.type === "colorChoiceOpened")?.public).toMatchObject({
+      seat: 0,
+      skillId: "heart-9",
+      card: { color: null, face: "wild" },
+    });
+    // 隐私不变量：快照不泄露仍在摸牌堆里的暗牌内部 id
+    expect(JSON.stringify(projectView(opened.state, 0))).not.toContain(bottomWild.id);
+    // 合法动作列出 R/G/B/Y 四个 respond 选项；旁观者不能响应
+    const wid = projectView(opened.state, 0).activeWindow!.id;
+    expect(
+      legalActions(opened.state, 0)
+        .filter((a) => a.type === "respond")
+        .map((a) => a.choice),
+    ).toEqual(["R", "G", "B", "Y"]);
+    expect(
+      applyAction(opened.state, { type: "respond", seat: 1, windowId: wid, choice: "G" }, ctx()).rejected?.reason,
+    ).toBe("not_your_window");
+    expect(
+      applyAction(opened.state, { type: "respond", seat: 0, windowId: wid, choice: "X" }, ctx()).rejected?.reason,
+    ).toBe("bad_choice");
+
+    // 选绿色 → 落地 chosen、关窗口、发 optionChosen，且后续变色牌锁定绿色
+    const picked = applyAction(opened.state, { type: "respond", seat: 0, windowId: wid, choice: "G" }, ctx());
+    expect(picked.rejected).toBeUndefined();
+    expect(topWindow(picked.state)).toBeUndefined();
+    expect(picked.state.board!.chosen).toEqual({ "heart-9": { key: "G", seat: 0 } });
+    expect(picked.events.find((e) => e.type === "optionChosen")?.public).toEqual({
+      seat: 0,
+      skillId: "heart-9",
+      key: "G",
+    });
+    const wildInHand = picked.state.board!.hands[0][0];
+    expect(
+      applyAction(picked.state, { type: "playCards", seat: 0, cardIds: [wildInHand.id], chosenColor: "R" }, ctx()).rejected?.reason,
+    ).toBe("color_locked");
+    expect(
+      applyAction(picked.state, { type: "playCards", seat: 0, cardIds: [wildInHand.id], chosenColor: "G" }, ctx()).rejected,
+    ).toBeUndefined();
+  });
+
+  it("06-Q72 方案 A：底牌无色且超时（claimTimeout）→ 默认定为红色 R", () => {
+    const s = seated({ revealed: [false, false, false], drawPile: [card(null, "+4")] });
+    const opened = applyAction(s, { type: "revealSkill", seat: 0 }, ctx()).state;
+    const wid = projectView(opened, 0).activeWindow!.id;
+    const timedOut = applyAction(opened, { type: "claimTimeout", seat: 1, windowId: wid }, ctxAfter(60_000));
+    expect(timedOut.rejected).toBeUndefined();
+    expect(topWindow(timedOut.state)).toBeUndefined();
+    expect(timedOut.state.board!.chosen).toEqual({ "heart-9": { key: "R", seat: 0 } });
+  });
+
+  it("06-Q72 方案 A：亮出时摸牌堆恰好已空 → 同样开 chooseColor 窗口任选四色", () => {
+    const s = seated({ revealed: [false, false, false], drawPile: [] });
+    const opened = applyAction(s, { type: "revealSkill", seat: 0 }, ctx());
+    expect(opened.rejected).toBeUndefined();
+    expect(topWindow(opened.state)?.windowType).toBe("chooseColor");
+    expect(topWindowOf(opened.state, "chooseColor")?.publicContext).toEqual({
+      seat: 0,
+      skillId: "heart-9",
+    });
   });
 
   it("没亮出 / 被封印 → 没有专精色（V3 / P9）", () => {
@@ -186,8 +264,15 @@ describe("④ 变色牌只能选你的色 + 免疫五彩", () => {
     const s = withColor("G", {
       skills: ["heart-9", "spade-8", null],
       revealed: [true, true, false],
-      // 八门②是发动①的后果（#15-3）：座位 1 的①已经发动过
+      // 八门②是发动①的回合末延迟后果（06-Q73）：座位 1 本回合发动过①
       usedOnce: [{}, { "1": true }, {}],
+      delayedEffects: [{
+        trigger: "turn_ended",
+        seat: 1,
+        sourceSkill: "spade-8",
+        grants: ["五彩"],
+        seatModifiers: [{ layer: "L2", value: 1, source: "八门", sourceSkill: "spade-8" }],
+      }],
       currentSeat: 1,
       hands: [[card("R", "3")], [card("R", "4"), card("Y", "9")], [card("Y", "2")]],
     });

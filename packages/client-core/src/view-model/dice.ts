@@ -47,10 +47,11 @@ export function diceLabel(dice?: DiceMetaLike | null): string {
   return verb;
 }
 
-/** 构造骰子舞台说明文案（如「血棘掷骰 · 阿凛」）。 */
+/** 构造骰子舞台说明文案（如「血棘掷骰 · 阿凛 → 小满」或「伤逝掷骰 · 小满」）。 */
 export function diceCaption(
-  dice: DiceMetaLike & { seat: number },
+  dice: DiceMetaLike & { seat: number; target?: number },
   nameOf: NameOf,
 ): string {
-  return `${diceLabel(dice)} · ${nameOf(dice.seat)}`;
+  const base = `${diceLabel(dice)} · ${nameOf(dice.seat)}`;
+  return typeof dice.target === "number" ? `${base} → ${nameOf(dice.target)}` : base;
 }

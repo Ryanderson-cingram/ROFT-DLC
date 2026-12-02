@@ -204,6 +204,9 @@ function checkWindowInvariants(after: GameState, n: number): string | null {
     case "shuffleCancel":
       if (w.publicContext.seat < 0 || w.publicContext.seat >= n) return `shuffleCancel seat 越界：${w.publicContext.seat}`;
       return null;
+    case "chooseColor":
+      if (w.publicContext.seat < 0 || w.publicContext.seat >= n) return `chooseColor seat 越界：${w.publicContext.seat}`;
+      return null;
     default: {
       const _exhaustive: never = w;
       return `未知窗口类型：${String(_exhaustive)}`;

@@ -54,6 +54,11 @@ export const CHOICE_LABEL: Record<string, string> = {
   // 近卫♥6（01-P12）：交几张手牌给链首。张数由坞里的确认键带，这里只写兜底
   give: "交牌给链首",
   keep: "不交牌",
+  // 通用四色选色窗口（如专精♥9 亮出底牌为无色牌时自选专精色，06-Q72 方案 A）
+  R: "选红色",
+  G: "选绿色",
+  B: "选蓝色",
+  Y: "选黄色",
 };
 
 const ACCEPT_DISCARD_RE = /^accept:(\d+)$/;

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { Action, ClientSnapshot } from "@roft/engine";
 import { draftOptionsOf, skillById } from "@roft/client-core";
+import { useAudio } from "@/lib/audio";
 import { SkillCard } from "./SkillCard";
 
 export interface DraftModalProps {
@@ -12,14 +13,30 @@ export interface DraftModalProps {
 
 /** 开局三选一技能抽卡舞台（三张卡交错 3D 翻牌亮出）。 */
 export function DraftModal({ snapshot, onDispatch }: DraftModalProps) {
+  const { playSfx, playBatch } = useAudio();
   const options = draftOptionsOf(snapshot);
   const [selected, setSelected] = useState<string | null>(options?.[0] ?? null);
+  const flippedKeyRef = useRef<string>("");
 
   useEffect(() => {
     if (options && options.length > 0 && (!selected || !options.includes(selected))) {
       setSelected(options[0]);
     }
   }, [options, selected]);
+
+  // 三张技能卡交错 3D 翻牌入场音（与 CSS `--flip-delay: idx * 95ms` 严格同拍）
+  const optionsKey = options ? options.join(",") : "";
+  useEffect(() => {
+    if (!optionsKey || flippedKeyRef.current === optionsKey) return;
+    flippedKeyRef.current = optionsKey;
+    playBatch(
+      options.map((_, idx) => ({
+        id: "draft_flip",
+        delayMs: idx * 95,
+        pitch: Number((0.96 + idx * 0.05).toFixed(3)),
+      })),
+    );
+  }, [optionsKey, options, playBatch]);
 
   if (!options || options.length === 0) return null;
 
@@ -45,7 +62,10 @@ export function DraftModal({ snapshot, onDispatch }: DraftModalProps) {
                 type="button"
                 className={`draft-card-btn${isSel ? " is-selected" : ""}`}
                 aria-pressed={isSel}
-                onClick={() => setSelected(id)}
+                onClick={() => {
+                  if (id !== selected) playSfx("card_select");
+                  setSelected(id);
+                }}
               >
                 <div className="flip-card-wrap">
                   <div
@@ -72,7 +92,11 @@ export function DraftModal({ snapshot, onDispatch }: DraftModalProps) {
             type="button"
             className="btn btn--gold btn--cta"
             disabled={!confirmAction}
-            onClick={() => confirmAction && onDispatch(confirmAction)}
+            onClick={() => {
+              if (!confirmAction) return;
+              playSfx("draft_lock");
+              onDispatch(confirmAction);
+            }}
           >
             锁定 {pickedSkill?.name ?? "技能"} ›
           </button>

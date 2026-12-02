@@ -8,6 +8,7 @@ import { SKILL_DATA } from "../skills/data.ts";
 import { handlerFor } from "../skills/handlers.ts";
 import { isSkillSealed, suppressesEffect } from "../skills/primitives/suppression.ts";
 import { revealAllowedOutOfTurn, revealConditionsMet } from "../skills/reveal.ts";
+import { scheduleDelayedEffectsForUse } from "../skills/turn-end.ts";
 import type { ResolutionFrame } from "../runtime/types.ts";
 import type { SkillData } from "../skills/data.ts";
 import type { SkillEffect, SkillWindow } from "../skills/types.ts";
@@ -126,8 +127,9 @@ export function activateSkill(
   const marked: Board = effect.stacks_with_turn_limit
     ? { ...b, activatedThisTurn: setAt(b.activatedThisTurn, seat, true) }
     : b;
-  // 次数账同理走定义。handler 被拒时这块牌桌整个丢掉，所以「付不起代价」不消耗次数（06-Q54）。
-  const noted: Board = effect.once === "once" ? markUsedOnce(marked, seat, effect.key) : marked;
+  // 次数账与延迟回合末效果同理走定义。handler 被拒时这块牌桌整个丢掉，所以「付不起代价」不消耗次数也不登记延迟效果（06-Q54 / Q73）。
+  const notedBase: Board = effect.once === "once" ? markUsedOnce(marked, seat, effect.key) : marked;
+  const noted: Board = scheduleDelayedEffectsForUse(notedBase, seat, def!, effect.key);
   // handler 拿到的是**玩家报的那个 key**（选项就是选项）以及当前生效的 def + effect，不再按技能 ID 查表
   const raw = handler(
     state,

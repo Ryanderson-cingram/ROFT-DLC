@@ -16,11 +16,11 @@
  * L1 一命中就直接得最终值并跳到 L5（见 `resolveDrawCount`），所以恩惠的 −2、吟游的
  * 活泼板/战争序全都不作数——这正是 P13 要的「忽略一切改摸数」。
  *
- * 骰子是当众掷的：走 `publicRoll` 发 `diceRolled`（issue #15-1，从前直接掷、不发事件，牌桌与记录都看不见）。
- * **不开**强袭②的接管窗口——卡面「不受其他技能影响」，06-Q74 暂按不可接管。
+ * 骰子是当众掷的：走 `rollWithTakeover` 发 `diceRolled`（issue #15-1），
+ * 并在场上存在生效强袭♦1②时开启接管窗口（2026-12-02 06-Q74 裁定 A）。
  */
 import { DEFAULT_ENGINE_CONFIG } from "../config.ts";
-import { publicRoll } from "../actions/dice.ts";
+import { publicRoll, rollWithTakeover } from "../actions/dice.ts";
 import { SKILL_DATA } from "./draw-passives.ts";
 import { liveDef } from "./live.ts";
 import { paramsOfEffect } from "./params.ts";
@@ -29,7 +29,7 @@ import type { EngineConfig } from "../config.ts";
 import type { SkillData } from "./draw-passives.ts";
 import type { DrawModifier } from "./primitives/draw-modifier.ts";
 import type { SkillEffect } from "./types.ts";
-import type { Board, Ctx, EngineEvent, PunishChain } from "../types.ts";
+import type { ApplyResult, Board, Ctx, EngineEvent, GameState, PunishChain } from "../types.ts";
 
 /** 显式行为 `damnation_roll`（伤逝♥10 的 L1 掷骰替换）。 */
 export const isReplacement = (e: SkillEffect) => e.behavior === "damnation_roll";
@@ -47,6 +47,27 @@ export function damnationDice(b: Board, seat: number, chain: PunishChain, data: 
     (n, s) => n + (s.face === "+4" ? (counts.dice_plus4 ?? 0) : (counts.dice ?? 0)),
     0,
   );
+}
+
+/** 根据已定案的骰子点数（原掷或强袭②接管重掷）构造伤逝的 L1 替换修正。 */
+export function damnationModifierFromValues(
+  b: Board,
+  seat: number,
+  values: readonly number[],
+  data: SkillData = SKILL_DATA,
+): DrawModifier[] {
+  const def = values.length > 0 ? liveDef(b, seat, data) : undefined;
+  const e = def?.effects?.find(isReplacement);
+  if (!def || !e) return [];
+  const priority = priorityOfEffect(e);
+  return [{
+    layer: "L1",
+    source: def.name,
+    value: values.reduce((a, n) => a + n, 0),
+    scope: "self",
+    seat,
+    ...(priority !== undefined ? { priority } : {}),
+  }];
 }
 
 /**
@@ -67,16 +88,33 @@ export function damnationModifier(
   const e = def?.effects?.find(isReplacement);
   if (!def || !e) return { mods: [], events: [] };
   const { values, event } = publicRoll(b, seat, "damnation", dice, ctx, undefined, cfg);
-  const priority = priorityOfEffect(e);
   return {
-    mods: [{
-      layer: "L1",
-      source: def.name,
-      value: values.reduce((a, n) => a + n, 0),
-      scope: "self",
-      seat,
-      ...(priority !== undefined ? { priority } : {}),
-    }],
+    mods: damnationModifierFromValues(b, seat, values, data),
     events: [event],
   };
+}
+
+/**
+ * 伤逝吃下惩罚时的公开掷骰（06-Q74 裁定 A）：走 `rollWithTakeover`，
+ * 若场上存在生效强袭♦1②则挂起 `diceTakeover` 窗口，否则同步入结算栈由 `resumeDamnation` 续跑。
+ */
+export function rollDamnation(
+  state: GameState,
+  board: Board,
+  seat: number,
+  diceCount: number,
+  chain: PunishChain,
+  ctx: Ctx,
+  data: SkillData = SKILL_DATA,
+): ApplyResult {
+  return rollWithTakeover(
+    state,
+    board,
+    seat,
+    "damnation",
+    diceCount,
+    { kind: "damnation", seat, chain },
+    ctx,
+    data,
+  );
 }

@@ -34,6 +34,21 @@ export type { EventCue } from "./motion/event-cues.ts";
 export { inFlightPlayCardIds, selectPresentationFrame } from "./motion/cue-sequencer.ts";
 export type { AmbientEffectCue, BannerCue, PresentationFrame, SpotlightCue } from "./motion/cue-sequencer.ts";
 
+// Audio Planning & BGM Selection
+export { BGM_TRACKS, isBardSongKey, LOBBY_BGM, selectBgmTrack } from "./audio/bgm-selector.ts";
+export {
+  DICE_LAND_DELAY_MS,
+  MAX_STAGGER_HITS,
+  PERSPECTIVE_GAIN,
+  planCueAudio,
+  planExtraEventAudio,
+  punishPitchForTotal,
+  sfxIdForCard,
+  STAGGER_MS,
+} from "./audio/sfx-planner.ts";
+export { DEFAULT_AUDIO_PREFS } from "./audio/types.ts";
+export type { AudioDriver, AudioPrefs, BgmSelection, BgmTrackId, SfxId, SfxPlayCommand } from "./audio/types.ts";
+
 // View-Model
 export { DEFAULT_DICE_SIDES, diceCaption, diceLabel, diceSidesOf } from "./view-model/dice.ts";
 export type { DiceMetaLike } from "./view-model/dice.ts";

@@ -75,6 +75,7 @@ describe("TRIGGER_REGISTRY 显式优先级与注册完整性", () => {
     ]);
     expect(bindingsFor("turn_ended").map((b) => b.id)).toEqual([
       "func_play_rotate",
+      "delayed_turn_end_effects",
       "turn_end_status_grant",
     ]);
     const allIds = TRIGGER_REGISTRY.map((b) => b.id);
@@ -232,12 +233,19 @@ describe("executeTriggerFrame 通用调度与跨窗口续跑", () => {
     expect(step2.events.map((e) => e.type)).toEqual(["lowFired"]);
   });
 
-  it("直接压入 { kind: 'trigger', event: { type: 'turn_ended', seat } } 经 runResolutionStack 派发回合末赋状态", () => {
+  it("直接压入 { kind: 'trigger', event: { type: 'turn_ended', seat } } 经 runResolutionStack 派发回合末延迟副作用（五彩 + 摸牌 +1）", () => {
     const s = table([[card("R", "3")], [card("Y", "1")], [card("B", "2")]], {
       playedPile: [R7],
       skills: ["spade-8", null, null],
       revealed: [true, false, false],
       usedOnce: [{ "1": true }, {}, {}],
+      delayedEffects: [{
+        trigger: "turn_ended",
+        seat: 0,
+        sourceSkill: "spade-8",
+        grants: ["五彩"],
+        seatModifiers: [{ layer: "L2", value: 1, source: "八门", sourceSkill: "spade-8" }],
+      }],
     });
     const res = runResolutionStack(
       deferToStack(
@@ -501,7 +509,7 @@ describe("架构守门：stepper.ts 与 play-cards.ts 零硬编码技能特定�
     ]) {
       expect(src, `stepper.ts 不应再硬编码引用 ${forbidden}`).not.toContain(forbidden);
     }
-    expect(Object.keys(DICE_RESUME_HANDLERS).sort()).toEqual(["assault", "bloodthorn", "nightlord"]);
+    expect(Object.keys(DICE_RESUME_HANDLERS).sort()).toEqual(["assault", "bloodthorn", "damnation", "nightlord"]);
     expect(Object.keys(L6_PROCEDURE_HANDLERS).sort()).toEqual([DRAW_THEN_DISCARD, HAND_OVER].sort());
   });
 
