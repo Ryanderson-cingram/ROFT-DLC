@@ -178,7 +178,7 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
     expect(dialog.textContent).toContain("⛓ 封印(老白)");
   });
 
-  it("多选项主动技能（吟游 ♣5 四曲）直接从外露发动钮上方弹出选项气泡，且显示全场光环徽章", () => {
+  it("多选项主动技能（吟游 ♣5 四曲）点击外露发动钮弹出居中统一 Popup 弹窗，且显示全场光环徽章", () => {
     const actions: Action[] = [
       { type: "activateSkill", seat: 0, effectKey: "战争序" },
       { type: "activateSkill", seat: 0, effectKey: "樱时雨" },
@@ -199,15 +199,17 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
     expect(screen.getByTestId("global-aura-bar").textContent).toContain("战争序");
 
     fireEvent.click(screen.getByTestId("self-cast-btn"));
-    const menu = screen.getByRole("menu", { name: "选择技能选项" });
-    expect(menu.querySelectorAll('[role="menuitem"]').length).toBe(4);
+    const dialog = screen.getByTestId("skill-options-modal");
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(dialog.querySelectorAll(".skill-option-grid button").length).toBe(4);
 
-    fireEvent.click(screen.getByRole("menuitem", { name: /樱时雨/ }));
+    fireEvent.click(screen.getByRole("button", { name: /樱时雨/ }));
     expect(onDispatch).toHaveBeenCalledWith({
       type: "activateSkill",
       seat: 0,
       effectKey: "樱时雨",
     });
+    expect(screen.queryByTestId("skill-options-modal")).toBeNull();
   });
 
   it("+8 惩罚链弹窗展示脉冲总数、分段链、吃下按钮并允许叠加", () => {
@@ -492,12 +494,12 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
     expect(screen.queryByRole("button", { name: "轻触关闭" })).toBeNull();
   });
 
-  it("严格按演出队列 FIFO 顺序播完连续掷骰动画（单骰/双骰均互不覆盖）", () => {
+  it("非接管掷骰复用强袭同款弹窗舞台：不自动一闪而过，点「确认」零网络请求并按 FIFO 推进下一条", () => {
     vi.useFakeTimers();
     try {
       const onAckCue = vi.fn();
       const snap = makeSnapshot();
-      renderArena(snap, {
+      const { onDispatch } = renderArena(snap, {
         onAckCue,
         cues: [
           {
@@ -528,6 +530,7 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
       });
 
       // 第一条先播（双骰血棘），第二条排队等待不覆盖
+      expect(screen.getByTestId("dice-confirm-modal")).toBeTruthy();
       const stage1 = screen.getByTestId("dice-stage");
       expect(stage1.getAttribute("data-rolling")).toBe("true");
       expect(stage1.textContent).toContain("血棘掷骰");
@@ -539,11 +542,18 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
       expect(stage1.getAttribute("data-rolling")).toBe("false");
       expect(stage1.textContent).toContain("掷出 2 / 1 点");
 
-      // 第一条完整播完后自动 ack 并推进到第二条（单骰强袭重掷）
+      // 超过 2 秒也不会自动消失，必须由玩家点「确认」关闭
       act(() => {
-        vi.advanceTimersByTime(1100);
+        vi.advanceTimersByTime(2500);
       });
+      expect(onAckCue).not.toHaveBeenCalled();
+      expect(screen.getByTestId("dice-confirm-modal")).toBeTruthy();
+
+      // 点「确认」仅推进本地队列，不派发任何网络动作，并立即展示第二条（单骰强袭重掷）
+      fireEvent.click(screen.getByTestId("dice-confirm-btn"));
+      expect(onDispatch).not.toHaveBeenCalled();
       expect(onAckCue).toHaveBeenCalledWith("cue:6:1:diceRolled");
+
       const stage2 = screen.getByTestId("dice-stage");
       expect(stage2.textContent).toContain("强袭重掷");
       expect(stage2.querySelectorAll(".die-cube").length).toBe(1);
@@ -552,6 +562,11 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
         vi.advanceTimersByTime(420);
       });
       expect(stage2.textContent).toContain("掷出 0 点");
+
+      fireEvent.click(screen.getByTestId("dice-confirm-btn"));
+      expect(onAckCue).toHaveBeenCalledWith("cue:7:2:diceRolled");
+      expect(onDispatch).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("dice-confirm-modal")).toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -677,5 +692,64 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
       windowId: "w-color",
       choice: "G",
     });
+  });
+
+  it("专精色常驻徽章（己方/对手/技能详情）+ 主牌桌弃牌堆、公开查看弹窗与弃牌/己方摸牌动画", () => {
+    const d1 = { id: "disc-1", color: "B" as const, face: "4" as const };
+    const d2 = { id: "disc-2", color: "Y" as const, face: "9" as const };
+    const snap = makeSnapshot({
+      players: [
+        makePlayer({ seat: 0, userId: "u0", skillId: "heart-9", revealed: true }),
+        makePlayer({ seat: 1, userId: "u1", skillId: "heart-9", revealed: true }),
+        makePlayer({ seat: 2, userId: "u2" }),
+      ],
+      chosen: {
+        "heart-9": { key: "G", seat: 0 },
+      },
+      discardPile: [d1, d2],
+    });
+
+    renderArena(snap, {
+      cues: [
+        {
+          id: "cue:9:1:cardsDiscarded",
+          seq: 1,
+          kind: "card_discard",
+          seat: 0,
+          cards: [d2],
+          durationMs: 360,
+          blocking: false,
+        },
+        {
+          id: "cue:9:2:cardsDrawn",
+          seq: 2,
+          kind: "card_draw",
+          seat: 0,
+          count: 1,
+          cards: [{ id: "c1", color: "R", face: "7" }],
+          durationMs: 280,
+          blocking: false,
+        },
+      ],
+    });
+
+    // 1. 己方底座常驻展示带色点的专精徽章，且点开技能详情也包含该徽章
+    const selfDock = screen.getByTestId("self-profile-dock");
+    expect(selfDock.textContent).toContain("专精·绿");
+    expect(selfDock.querySelector(".status-dot")).not.toBeNull();
+
+    // 2. 弃牌堆展示最新弃牌与张数，触发己方方向飞入，且点击展开公开弃牌堆弹窗
+    const discardBtn = screen.getByTestId("discard-pile-btn");
+    expect(discardBtn.textContent).toContain("2");
+    expect(discardBtn.getAttribute("data-discard-dir")).toBe("self");
+
+    // 3. 己方摸牌同样触发从摸牌堆向下的 draw-fly--self 动画
+    const drawFly = screen.getByTestId("draw-fly");
+    expect(drawFly.getAttribute("data-dir")).toBe("self");
+
+    fireEvent.click(discardBtn);
+    const modal = screen.getByTestId("discard-pile-modal");
+    expect(modal.textContent).toContain("共 2 张");
+    expect(modal.querySelectorAll(".play-card").length).toBe(2);
   });
 });

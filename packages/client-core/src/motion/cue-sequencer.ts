@@ -13,7 +13,7 @@ export type SpotlightCue = Extract<
 
 export type AmbientEffectCue = Extract<
   EventCue,
-  { kind: "card_play" | "card_draw" | "punish_pulse" }
+  { kind: "card_play" | "card_draw" | "card_discard" | "punish_pulse" }
 >;
 
 export interface PresentationFrame {
@@ -44,7 +44,15 @@ const isBannerCue = (c: EventCue): c is BannerCue =>
   c.kind === "uno_alert" || c.kind === "skill_activate" || c.kind === "status_change";
 
 const isAmbientEffectCue = (c: EventCue): c is AmbientEffectCue =>
-  c.kind === "card_play" || c.kind === "card_draw" || c.kind === "punish_pulse";
+  c.kind === "card_play" || c.kind === "card_draw" || c.kind === "card_discard" || c.kind === "punish_pulse";
+
+/**
+ * 中心演出是否采用「弹窗手动确认关闭」语义（而非超时一闪而过）：
+ * - 掷骰（`dice_roll`）复用强袭同款弹窗舞台，不可重掷时点击「确认」仅关闭弹窗并推进队列、不发任何网络请求；
+ * - 其余非交互演出（亮出技能、全员洗牌）仍按 `durationMs` 自动收口。
+ */
+export const requiresManualDismiss = (cue: SpotlightCue | null | undefined): boolean =>
+  cue?.kind === "dice_roll";
 
 /**
  * 纯函数演出队列调度器（Presentation Sequencer）：

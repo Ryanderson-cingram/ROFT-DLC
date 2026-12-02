@@ -6,7 +6,10 @@ import {
   diceLabel,
   diceSidesOf,
   inFlightPlayCardIds,
+  planCueAudio,
   planEventCues,
+  planExtraEventAudio,
+  requiresManualDismiss,
   selectPresentationFrame,
 } from "../src/index.ts";
 
@@ -134,5 +137,40 @@ describe("planEventCues（事件驱动动效规划器）", () => {
     expect(diceSidesOf({ sides: [1, 2, 3, 4] })).toEqual([1, 2, 3, 4]);
     expect(inFlightPlayCardIds({ type: "playCards", seat: 0, cardIds: ["R5#1"] }).has("R5#1")).toBe(true);
     expect(inFlightPlayCardIds(null).size).toBe(0);
+  });
+
+  it("cardsDiscarded 统一规划为 card_discard 环境 Cue 且音效互斥；dice_roll 标记手动确认关闭", () => {
+    const events: ClientEvent[] = [
+      {
+        seq: 30,
+        roomVersion: 10,
+        type: "cardsDiscarded",
+        public: { seat: 0, cards: [{ id: "R4#1", color: "R", face: "4" }] },
+      },
+      {
+        seq: 31,
+        roomVersion: 10,
+        type: "diceRolled",
+        public: { seat: 1, reason: "bloodthorn-drain", values: [2], target: 0 },
+      },
+      {
+        seq: 32,
+        roomVersion: 10,
+        type: "skillRevealed",
+        public: { seat: 1, skillId: "diamond-2" },
+      },
+    ];
+    const cues = planEventCues(events, 0);
+    expect(cues.map((c) => c.kind)).toEqual(["card_discard", "dice_roll", "skill_reveal"]);
+
+    const frame = selectPresentationFrame(cues, null);
+    expect(frame.ambient.map((c) => c.kind)).toEqual(["card_discard"]);
+    expect(frame.spotlight?.kind).toBe("dice_roll");
+    expect(requiresManualDismiss(frame.spotlight)).toBe(true);
+    expect(requiresManualDismiss(cues[2].kind === "skill_reveal" ? cues[2] : null)).toBe(false);
+
+    // 弃牌音效由 card_discard Cue 单一归属，planExtraEventAudio 不重复发声
+    expect(planCueAudio(cues[0], 0).map((c) => c.id)).toEqual(["card_discard"]);
+    expect(planExtraEventAudio([events[0]], 0)).toEqual([]);
   });
 });

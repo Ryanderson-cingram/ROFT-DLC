@@ -27,6 +27,7 @@ import {
   planCueAudio,
   planExtraEventAudio,
   playableIds,
+  requiresManualDismiss,
   sayFor,
   selectPresentationFrame,
   skillById,
@@ -120,10 +121,13 @@ export function ArenaView({
   const [inspectSeat, setInspectSeat] = useState<number | null>(null);
   const [logOpen, setLogOpen] = useState(false);
   const [logLimit, setLogLimit] = useState(10);
+  const [discardPileOpen, setDiscardPileOpen] = useState(false);
+  const [skillOptionsOpen, setSkillOptionsOpen] = useState(false);
   const [reversing, setReversing] = useState(false);
   const [freshCardIds, setFreshCardIds] = useState<Set<string>>(() => new Set());
   const [slamDir, setSlamDir] = useState<SlamDirection>("self");
-  const [drawFly, setDrawFly] = useState<{ key: string; dir: SeatPlacement } | null>(null);
+  const [drawFly, setDrawFly] = useState<{ key: string; dir: SlamDirection; count: number } | null>(null);
+  const [discardSlam, setDiscardSlam] = useState<{ key: string; dir: SlamDirection; count: number } | null>(null);
   const [shaking, setShaking] = useState(false);
   const [hintText, setHintText] = useState<string | null>(null);
   const [localAckedIds, setLocalAckedIds] = useState<Set<string>>(() => new Set());
@@ -138,6 +142,7 @@ export function ArenaView({
   onAckCueRef.current = onAckCue;
   const freshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const discardTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const shakeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hintTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -188,6 +193,32 @@ export function ArenaView({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [logOpen]);
+
+  // 弃牌堆公开弹窗：按 Escape 关闭
+  useEffect(() => {
+    if (!discardPileOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setDiscardPileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [discardPileOpen]);
+
+  // 多选项技能发动弹窗：选项消失时自动关闭；按 Escape 关闭
+  useEffect(() => {
+    if (slots.skill.disabled || slots.skill.actions.length <= 1) {
+      setSkillOptionsOpen(false);
+    }
+  }, [slots.skill.disabled, slots.skill.actions.length]);
+
+  useEffect(() => {
+    if (!skillOptionsOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSkillOptionsOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [skillOptionsOpen]);
 
   const handleLoadMoreLogs = () => {
     const nextLimit = logLimit + 10;
@@ -280,7 +311,9 @@ export function ArenaView({
     }
   }, [frame.supersededIds]);
 
-  // 严格 FIFO 消费中心阻断演出队头（1/2 颗掷骰、技能亮牌、全员洗牌），播完自动推进下一条
+  // 严格 FIFO 消费中心阻断演出队头：
+  // - 掷骰（requiresManualDismiss）由玩家点「确认」关闭并推进下一条，不再一闪而过；
+  // - 其余非交互演出（技能亮牌、全员洗牌）播完自动推进下一条。
   useEffect(() => {
     const spotlight = frame.spotlight;
     if (!spotlight) return;
@@ -288,11 +321,21 @@ export function ArenaView({
       seenSpotlightRef.current = spotlight.id;
       playBatch(planCueAudio(spotlight, snapshot.youSeat));
     }
+    if (requiresManualDismiss(spotlight)) {
+      const onKey = (e: KeyboardEvent) => {
+        if (e.key === "Escape" || e.key === "Enter") {
+          playSfx("ui_click");
+          acknowledgeCue(spotlight.id);
+        }
+      };
+      window.addEventListener("keydown", onKey);
+      return () => window.removeEventListener("keydown", onKey);
+    }
     const t = setTimeout(() => {
       acknowledgeCue(spotlight.id);
     }, Math.max(120, spotlight.durationMs));
     return () => clearTimeout(t);
-  }, [frame.spotlight?.id, frame.spotlight?.durationMs, snapshot.youSeat, playBatch]);
+  }, [frame.spotlight, snapshot.youSeat, playBatch, playSfx]);
 
   // 严格 FIFO 消费非阻断横幅队头（UNO 爆字 / 技能发动 / 状态变更）
   useEffect(() => {
@@ -329,6 +372,14 @@ export function ArenaView({
       if (cue.kind === "card_play") {
         setSlamDir(seatDirectionMap.get(cue.seat) ?? "self");
       } else if (cue.kind === "card_draw") {
+        // 无论己方还是对手摸牌，都从摸牌堆向对应座位方向飞出卡背
+        const dir = seatDirectionMap.get(cue.seat) ?? "self";
+        setDrawFly({ key: cue.id, dir, count: cue.count });
+        if (flyTimerRef.current) clearTimeout(flyTimerRef.current);
+        flyTimerRef.current = setTimeout(() => {
+          setDrawFly(null);
+          flyTimerRef.current = null;
+        }, 380);
         if (cue.seat === snapshot.youSeat && cue.cards && cue.cards.length > 0) {
           setFreshCardIds(new Set(cue.cards.map((c) => c.id)));
           if (freshTimerRef.current) clearTimeout(freshTimerRef.current);
@@ -336,14 +387,16 @@ export function ArenaView({
             setFreshCardIds(new Set());
             freshTimerRef.current = null;
           }, 440);
-        } else if (cue.seat !== snapshot.youSeat) {
-          const dir = seatDirectionMap.get(cue.seat);
-          if (dir && dir !== "self") {
-            setDrawFly({ key: cue.id, dir });
-            if (flyTimerRef.current) clearTimeout(flyTimerRef.current);
-            flyTimerRef.current = setTimeout(() => setDrawFly(null), 360);
-          }
         }
+      } else if (cue.kind === "card_discard") {
+        // 统一消费所有来源的 cardsDiscarded（恒心/八门/洗牌②等）：从弃牌者方向飞入弃牌堆
+        const dir = seatDirectionMap.get(cue.seat) ?? "self";
+        setDiscardSlam({ key: cue.id, dir, count: cue.cards.length });
+        if (discardTimerRef.current) clearTimeout(discardTimerRef.current);
+        discardTimerRef.current = setTimeout(() => {
+          setDiscardSlam(null);
+          discardTimerRef.current = null;
+        }, 620);
       } else if (cue.kind === "punish_pulse") {
         setShaking(true);
         if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
@@ -376,6 +429,7 @@ export function ArenaView({
       ambientTimers.clear();
       if (freshTimerRef.current) clearTimeout(freshTimerRef.current);
       if (flyTimerRef.current) clearTimeout(flyTimerRef.current);
+      if (discardTimerRef.current) clearTimeout(discardTimerRef.current);
       if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
       if (hintTimerRef.current) clearTimeout(hintTimerRef.current);
     };
@@ -535,8 +589,16 @@ export function ArenaView({
       ? inspectedPlayer.skillId
       : null;
   const inspectedStatuses: StatusBadgeItem[] = inspectedPlayer
-    ? extractPlayerStatuses(inspectedPlayer, nameOf)
+    ? extractPlayerStatuses(inspectedPlayer, nameOf, snapshot)
     : [];
+  const discardPile = snapshot.discardPile ?? [];
+  const discardTop = discardPile.length > 0 ? discardPile[discardPile.length - 1] : null;
+  const selfSkillDef = youPlayer.skillId ? skillById(youPlayer.skillId) : undefined;
+  const manualDiceSpotlight =
+    frame.spotlight && requiresManualDismiss(frame.spotlight) && frame.spotlight.kind === "dice_roll"
+      ? frame.spotlight
+      : null;
+  const passiveSpotlight = manualDiceSpotlight ? null : frame.spotlight;
 
   return (
     <div
@@ -613,6 +675,7 @@ export function ArenaView({
             <OpponentPlate
               key={opp.seat}
               player={opp}
+              snapshot={snapshot}
               name={nameOf(opp.seat)}
               placement={placements[idx] ?? "north"}
               isActing={oppActing}
@@ -649,15 +712,19 @@ export function ArenaView({
               <span
                 key={drawFly.key}
                 className={`draw-fly draw-fly--${drawFly.dir}`}
+                data-testid="draw-fly"
+                data-dir={drawFly.dir}
                 aria-hidden="true"
-              />
+              >
+                {drawFly.count > 1 ? <span className="draw-fly-count">+{drawFly.count}</span> : null}
+              </span>
             ) : null}
           </button>
 
           <div
             key={snapshot.playedTop?.id ?? "empty"}
             className={`top-pile-btn is-slam is-slam--${slamDir}`}
-            aria-label="弃牌堆顶牌"
+            aria-label="出牌堆顶牌"
           >
             {snapshot.playedTop ? <UnoCard card={snapshot.playedTop} /> : <UnoCard back />}
             <span
@@ -666,6 +733,42 @@ export function ArenaView({
               title={`当前颜色：${activeToken.label}`}
             />
           </div>
+
+          <button
+            type="button"
+            key={discardSlam?.key ?? discardTop?.id ?? "discard-empty"}
+            className={`discard-pile-btn${!discardTop ? " is-empty" : ""}${discardSlam ? ` is-discard-slam is-discard-slam--${discardSlam.dir}` : ""}`}
+            disabled={discardPile.length === 0}
+            onClick={() => {
+              if (discardPile.length === 0) return;
+              playSfx("ui_modal");
+              setDiscardPileOpen(true);
+            }}
+            aria-label={
+              discardTop
+                ? `弃牌堆 共 ${discardPile.length} 张，点击查看`
+                : "弃牌堆 暂无弃牌"
+            }
+            data-testid="discard-pile-btn"
+            data-discard-dir={discardSlam?.dir ?? ""}
+          >
+            <span className="discard-pile-tag" aria-hidden="true">
+              弃牌
+            </span>
+            {discardTop ? (
+              <UnoCard card={discardTop} />
+            ) : (
+              <span className="discard-pile-empty" aria-hidden="true">
+                空
+              </span>
+            )}
+            <span className="pile-badge">{discardPile.length}</span>
+            {discardSlam ? (
+              <span className="discard-delta-pop" aria-hidden="true">
+                +{discardSlam.count}
+              </span>
+            ) : null}
+          </button>
         </div>
       </main>
 
@@ -824,10 +927,15 @@ export function ArenaView({
         <div className="dock-trio" data-testid="dock-trio">
           <SelfProfileDock
             player={youPlayer}
+            snapshot={snapshot}
             name={nameOf(youPlayer.seat)}
             skillSlot={slots.skill}
             onInspectSelf={() => setInspectSeat(youPlayer.seat)}
             onDispatchSkill={onDispatch}
+            onOpenSkillOptions={() => {
+              playSfx("ui_modal");
+              setSkillOptionsOpen(true);
+            }}
             onDisabledHint={showHint}
           />
 
@@ -957,18 +1065,135 @@ export function ArenaView({
         </div>
       ) : null}
 
-      {frame.spotlight || frame.banner ? (
-        <div className="cue-stage" data-testid="cue-stage" aria-live="polite">
-          {frame.spotlight?.kind === "dice_roll" ? (
+      {skillOptionsOpen && !slots.skill.disabled && slots.skill.actions.length > 1 ? (
+        <>
+          <div
+            className="focus-scrim is-open"
+            onClick={() => setSkillOptionsOpen(false)}
+            aria-hidden="true"
+          />
+          <div
+            className="burst-stage burst-stage--panel"
+            role="dialog"
+            aria-modal="true"
+            aria-label="选择技能选项"
+            data-testid="skill-options-modal"
+          >
+            <strong style={{ fontSize: 17, color: "var(--gold-hi)", textAlign: "center" }}>
+              {selfSkillDef ? `${selfSkillDef.sigil} ${selfSkillDef.name} · 选择发动项` : "选择技能选项"}
+            </strong>
+            <div className="skill-option-grid">
+              {slots.skill.actions.map((act, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className="btn btn--gold btn--cta-sub"
+                  onClick={() => {
+                    playSfx("ui_click");
+                    setSkillOptionsOpen(false);
+                    onDispatch(act);
+                  }}
+                >
+                  {slots.skill.itemLabels?.[idx] ?? slots.skill.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={() => {
+                playSfx("ui_click");
+                setSkillOptionsOpen(false);
+              }}
+            >
+              取消
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {discardPileOpen ? (
+        <div
+          className="modal-layer"
+          role="dialog"
+          aria-modal="true"
+          aria-label="弃牌堆"
+          data-testid="discard-pile-modal"
+          onClick={() => setDiscardPileOpen(false)}
+        >
+          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-head">
+              <h2>
+                弃牌堆
+                <small style={{ marginLeft: 8, fontSize: 12, color: "var(--ink-soft)", fontWeight: 700 }}>
+                  共 {discardPile.length} 张（最新在前）
+                </small>
+              </h2>
+              <button
+                type="button"
+                className="icon-btn icon-btn--square"
+                aria-label="关闭"
+                onClick={() => setDiscardPileOpen(false)}
+              >
+                ×
+              </button>
+            </div>
+            {discardPile.length === 0 ? (
+              <p style={{ color: "var(--ink-soft)", textAlign: "center" }}>暂无弃牌</p>
+            ) : (
+              <div className="discard-pile-grid">
+                {[...discardPile].reverse().map((card) => (
+                  <UnoCard key={card.id} card={card} />
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {manualDiceSpotlight ? (
+        <>
+          <div
+            className="focus-scrim is-open cue-dice-scrim"
+            onClick={() => {
+              playSfx("ui_click");
+              acknowledgeCue(manualDiceSpotlight.id);
+            }}
+            aria-hidden="true"
+          />
+          <div
+            className="burst-stage cue-dice-stage"
+            role="dialog"
+            aria-modal="true"
+            aria-label="掷骰结果"
+            data-testid="dice-confirm-modal"
+          >
             <DiceStage
-              rollKey={frame.spotlight.id}
-              values={frame.spotlight.values}
-              sides={frame.spotlight.sides}
-              caption={diceCaption(frame.spotlight, nameOf)}
+              rollKey={manualDiceSpotlight.id}
+              values={manualDiceSpotlight.values}
+              sides={manualDiceSpotlight.sides}
+              caption={diceCaption(manualDiceSpotlight, nameOf)}
             />
-          ) : frame.spotlight?.kind === "skill_reveal" ? (
+            <button
+              type="button"
+              className="btn btn--gold btn--cta"
+              data-testid="dice-confirm-btn"
+              onClick={() => {
+                playSfx("ui_click");
+                acknowledgeCue(manualDiceSpotlight.id);
+              }}
+            >
+              确认
+            </button>
+          </div>
+        </>
+      ) : null}
+
+      {passiveSpotlight || frame.banner ? (
+        <div className="cue-stage" data-testid="cue-stage" aria-live="polite">
+          {passiveSpotlight?.kind === "skill_reveal" ? (
             (() => {
-              const cue = frame.spotlight;
+              const cue = passiveSpotlight;
               const def = skillById(cue.skillId);
               const vis = skillVisualOf(cue.skillId);
               const art = skillArtBackgroundStyle(cue.skillId, "avatar");
@@ -992,9 +1217,9 @@ export function ArenaView({
                 </div>
               );
             })()
-          ) : frame.spotlight?.kind === "hands_shuffle" ? (
-            <div key={frame.spotlight.id} className="cue-shuffle-ring">
-              ✦ {nameOf(frame.spotlight.seat)} 发动全员洗牌!
+          ) : passiveSpotlight?.kind === "hands_shuffle" ? (
+            <div key={passiveSpotlight.id} className="cue-shuffle-ring">
+              ✦ {nameOf(passiveSpotlight.seat)} 发动全员洗牌!
             </div>
           ) : null}
 

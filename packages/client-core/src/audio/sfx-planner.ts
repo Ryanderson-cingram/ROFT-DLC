@@ -95,6 +95,21 @@ export function planCueAudio(cue: EventCue, youSeat: number): SfxPlayCommand[] {
       return cmds;
     }
 
+    case "card_discard": {
+      const gain = perspectiveGain(cue.seat, youSeat);
+      const hits = Math.max(1, Math.min(cue.cards.length, MAX_STAGGER_HITS));
+      const cmds: SfxPlayCommand[] = [];
+      for (let i = 0; i < hits; i++) {
+        cmds.push({
+          id: "card_discard",
+          gain,
+          pitch: Number((0.97 + i * 0.03).toFixed(3)),
+          delayMs: i * STAGGER_MS,
+        });
+      }
+      return cmds;
+    }
+
     case "punish_pulse":
       return [
         {
@@ -171,9 +186,6 @@ export function planExtraEventAudio(events: readonly ClientEvent[], youSeat: num
         break;
       case "turnEnded":
         cmds.push({ id: "turn_end", gain: perspectiveGain(seat, youSeat) });
-        break;
-      case "cardsDiscarded":
-        cmds.push({ id: "card_discard", gain: perspectiveGain(seat, youSeat) });
         break;
       case "punishAccepted":
         cmds.push({ id: "punish_accept", gain: perspectiveGain(seat, youSeat) });

@@ -344,4 +344,54 @@ describe("GameTransport + GameStore 端到端行为", () => {
 
     store.destroy();
   });
+
+  it("房间元操作 pendingMetaOp 生命周期：加载态、防连点、失败写 error 并允许重试", async () => {
+    const sockets: MockSocket[] = [];
+    const transport = new GameTransport({
+      url: "wss://example.test/ws",
+      getToken: () => "tok-0",
+      createSocket: () => {
+        const s = new MockSocket();
+        sockets.push(s);
+        return s;
+      },
+      heartbeatIntervalMs: 60_000,
+    });
+    const store = new GameStore(transport);
+    store.connect();
+    sockets[0].emitOpen();
+    await flush();
+    sockets[0].emitServer({ type: "auth.ok", protocolVersion: 1, user: { id: "u0", username: "房主" } });
+
+    // 1. 发起 addBot：pendingMetaOp 立即亮起，连点被拒且不再发第二条消息
+    const p1 = store.addBot();
+    expect(store.getState().pendingMetaOp).toEqual({ op: "addBot" });
+    const dup = await store.addBot();
+    expect(dup).toEqual({ ok: false, reason: "meta_in_flight" });
+
+    const metaMsgs = sockets[0].sent.filter((m) => m.type === "room.meta");
+    expect(metaMsgs).toHaveLength(1);
+    const req1 = metaMsgs[0];
+    if (req1.type !== "room.meta") throw new Error("unreachable");
+
+    // 2. 服务端返回失败：清空 pendingMetaOp 并写入可读 error
+    sockets[0].emitServer({ type: "meta.ack", reqId: req1.reqId, ok: false, reason: "no_bot_available" });
+    const r1 = await p1;
+    expect(r1).toEqual({ ok: false, reason: "no_bot_available" });
+    expect(store.getState().pendingMetaOp).toBeNull();
+    expect(store.getState().error?.reason).toBe("no_bot_available");
+
+    // 3. 失败后立即可重试并成功，error 同步清零
+    const p2 = store.addBot();
+    expect(store.getState().pendingMetaOp).toEqual({ op: "addBot" });
+    expect(store.getState().error).toBeNull();
+    const req2 = sockets[0].sent.filter((m) => m.type === "room.meta")[1];
+    if (req2.type !== "room.meta") throw new Error("unreachable");
+    sockets[0].emitServer({ type: "meta.ack", reqId: req2.reqId, ok: true });
+    const r2 = await p2;
+    expect(r2).toEqual({ ok: true });
+    expect(store.getState().pendingMetaOp).toBeNull();
+
+    store.destroy();
+  });
 });

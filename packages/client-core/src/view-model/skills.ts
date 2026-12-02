@@ -1,4 +1,5 @@
-import { loadedSkills, type ClientSnapshot } from "@roft/engine";
+import { loadedSkills, type ClientSnapshot, type Color } from "@roft/engine";
+import { asColor, colorLabel } from "./cards.ts";
 
 export type Suit = "spade" | "heart" | "diamond" | "club";
 
@@ -189,6 +190,17 @@ export const globalPicks = (s: ClientSnapshot): ChosenPick[] => allPicks(s).filt
 
 export const seatPicks = (s: ClientSnapshot, seat: number): ChosenPick[] =>
   allPicks(s).filter((p) => p.seat === seat && !isGlobalPick(p));
+
+/** 将座位级永久选项（如专精定色）格式化为通用徽章文案与可选色点（零技能 ID 硬编码）。 */
+export const formatSeatPick = (pick: ChosenPick): { text: string; color?: Color } => {
+  const name = skillById(pick.skillId)?.name;
+  const color = asColor(pick.key);
+  if (color) {
+    const label = colorLabel(color);
+    return { text: name ? `${name}·${label}` : label, color };
+  }
+  return { text: name ? `${name}·${pick.key}` : pick.key };
+};
 
 export const CREED_FOOTNOTE = {
   text: "最后一张牌必须是数字牌才算赢。功能牌（+2 / 停 / 转 / 变色 / +4 / 毒 / 洗牌）打完手牌时要再摸 1 张，牌照常生效，但你没赢。",

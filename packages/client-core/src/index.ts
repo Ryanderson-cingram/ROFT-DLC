@@ -31,7 +31,7 @@ export type { ChannelError, GameStoreState, PendingInput } from "./store/types.t
 // Motion Cues & Presentation Sequencer
 export { CUE_DURATIONS, planEventCues } from "./motion/event-cues.ts";
 export type { EventCue } from "./motion/event-cues.ts";
-export { inFlightPlayCardIds, selectPresentationFrame } from "./motion/cue-sequencer.ts";
+export { inFlightPlayCardIds, requiresManualDismiss, selectPresentationFrame } from "./motion/cue-sequencer.ts";
 export type { AmbientEffectCue, BannerCue, PresentationFrame, SpotlightCue } from "./motion/cue-sequencer.ts";
 
 // Audio Planning & BGM Selection
@@ -96,6 +96,7 @@ export {
   discardCostOf,
   effectDefOf,
   effectLabel,
+  formatSeatPick,
   globalPicks,
   isStealSwapEffect,
   needsDeclaration,

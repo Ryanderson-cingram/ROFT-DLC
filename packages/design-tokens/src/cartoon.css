@@ -663,6 +663,16 @@ body {
 .status-pill--mark    { background: linear-gradient(180deg, #6d47bf, #432688); border: 1px solid var(--gold); color: var(--gold-hi); }
 .status-pill--seal    { background: linear-gradient(180deg, #d93654, #871630); border: 1px solid #ffb3c2; color: #fff; }
 .status-pill--rainbow { background: linear-gradient(90deg, #e84c68, #f2b830, #2ec27e, #3ca3f2); border: 1px solid #fff; color: #1b1128; }
+.status-pill--pick    { background: linear-gradient(180deg, rgba(44, 28, 86, 0.96), rgba(20, 12, 46, 0.98)); border: 1px solid rgba(255, 224, 138, 0.85); color: #fff6db; }
+.status-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid #fffaf0;
+  flex-shrink: 0;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.45);
+}
 
 /* UNO! 与 抓 统一红金 3D 大圆钮 */
 .action-orb-red {
@@ -778,7 +788,7 @@ body {
   100% { transform: scale(1.42); opacity: 0; }
 }
 
-/* 对手摸牌时的微型卡背飞出动效 */
+/* 摸牌时的微型卡背飞出动效（含自己向下飞入手牌区 + 对手各方位） */
 .draw-fly {
   position: absolute;
   top: 50%;
@@ -793,8 +803,18 @@ body {
   background: linear-gradient(145deg, #4b2d82, #1f113c);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
   pointer-events: none;
+  display: grid;
+  place-items: center;
   animation: draw-fly-out 340ms var(--ease-pop) forwards;
 }
+.draw-fly-count {
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--gold-hi);
+  text-shadow: 0 1px 2px #140826;
+}
+.draw-fly--self { --fly-x: 0px; --fly-y: 160px; --fly-rot: -8deg; }
 .draw-fly--north { --fly-x: 0px; --fly-y: -170px; --fly-rot: 16deg; }
 .draw-fly--west { --fly-x: -165px; --fly-y: -18px; --fly-rot: -28deg; }
 .draw-fly--east { --fly-x: 165px; --fly-y: -18px; --fly-rot: 28deg; }
@@ -872,6 +892,156 @@ body {
   border: 3px solid #fffaf0;
   background: var(--active-suit);
   box-shadow: 0 3px 0 #140b24, 0 0 18px var(--active-suit-glow);
+}
+
+/* 03 §1 三堆分离：弃牌堆（右侧独立公开槽位 + 方向感知弃牌飞入动画） */
+.discard-pile-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-pop), opacity 180ms ease;
+}
+.discard-pile-btn:disabled {
+  cursor: default;
+}
+.discard-pile-btn:not(:disabled):hover {
+  transform: translateY(-2px);
+}
+.discard-pile-btn:not(:disabled):active {
+  transform: scale(0.94);
+}
+.discard-pile-btn .play-card {
+  --cw: clamp(50px, 12vw, 66px);
+  transform: rotate(5deg);
+  filter: saturate(0.92);
+  box-shadow: inset 0 0 0 2.5px rgba(255, 250, 240, 0.85), 0 5px 0 #1c0f30;
+}
+.discard-pile-btn:not(.is-empty)::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: -4px;
+  bottom: -4px;
+  left: 4px;
+  border-radius: 10px;
+  border: 2px solid #241338;
+  background: #463566;
+  transform: rotate(-5deg);
+}
+.discard-pile-empty {
+  width: clamp(50px, 12vw, 66px);
+  aspect-ratio: 62 / 90;
+  border-radius: 10px;
+  border: 2px dashed rgba(214, 198, 255, 0.34);
+  background: rgba(20, 12, 46, 0.35);
+  display: grid;
+  place-items: center;
+  color: rgba(214, 198, 255, 0.56);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+}
+.discard-pile-tag {
+  position: absolute;
+  top: -9px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 232, 168, 0.65);
+  background: rgba(26, 15, 56, 0.92);
+  color: var(--ink-soft);
+  font-size: 9.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.discard-pile-btn.is-discard-slam .play-card {
+  animation: discard-slam 360ms var(--ease-pop);
+}
+.discard-pile-btn.is-discard-slam--self .play-card  { --dslam-x: -24px; --dslam-y: 94px;  --dslam-rot: -12deg; }
+.discard-pile-btn.is-discard-slam--north .play-card { --dslam-x: 0px;   --dslam-y: -96px; --dslam-rot: 16deg; }
+.discard-pile-btn.is-discard-slam--west .play-card  { --dslam-x: -130px;--dslam-y: -14px; --dslam-rot: -24deg; }
+.discard-pile-btn.is-discard-slam--east .play-card  { --dslam-x: 96px;  --dslam-y: -14px; --dslam-rot: 22deg; }
+.discard-pile-btn.is-discard-slam--nw .play-card    { --dslam-x: -115px;--dslam-y: -86px; --dslam-rot: -20deg; }
+.discard-pile-btn.is-discard-slam--ne .play-card    { --dslam-x: 82px;  --dslam-y: -86px; --dslam-rot: 18deg; }
+@keyframes discard-slam {
+  0% { transform: translate(var(--dslam-x, 0px), var(--dslam-y, 80px)) scale(1.18) rotate(var(--dslam-rot, -10deg)); opacity: 0.4; }
+  70% { transform: translate(0px, -4px) scale(0.96) rotate(8deg); opacity: 1; }
+  100% { transform: translate(0px, 0px) scale(1) rotate(5deg); opacity: 1; }
+}
+.discard-delta-pop {
+  position: absolute;
+  top: -22px;
+  right: -8px;
+  z-index: 5;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1.5px solid #241338;
+  background: var(--gold-hi);
+  color: var(--ink-dark);
+  font-family: var(--font-num);
+  font-size: 11px;
+  font-weight: 900;
+  pointer-events: none;
+  animation: discard-delta-float 620ms var(--ease-pop) forwards;
+}
+@keyframes discard-delta-float {
+  0% { transform: translateY(8px) scale(0.7); opacity: 0; }
+  30% { transform: translateY(-2px) scale(1.08); opacity: 1; }
+  100% { transform: translateY(-16px) scale(0.95); opacity: 0; }
+}
+.discard-pile-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding: 6px 2px;
+}
+.discard-pile-grid .play-card {
+  --cw: 58px;
+}
+
+/* 统一多选项技能弹窗选项网格 & 掷骰确认弹窗层级 */
+.skill-option-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.skill-option-grid .btn {
+  width: 100%;
+  justify-content: center;
+}
+.cue-dice-scrim {
+  z-index: 28;
+}
+.cue-dice-stage {
+  z-index: 29;
+}
+
+/* 轻量加载转圈指示器（用于房间添加 AI / 准备 / 开局等异步元操作） */
+.btn-spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 240, 196, 0.28);
+  border-top-color: var(--gold-hi);
+  animation: roft-spin 650ms linear infinite;
+  flex-shrink: 0;
+}
+.btn-spinner--lg {
+  width: 24px;
+  height: 24px;
+  border-width: 3px;
+}
+@keyframes roft-spin {
+  to { transform: rotate(360deg); }
 }
 
 /* 爆发舞台（1:1 复刻 Demo：直接裸浮在深色遮罩之上，不套多余大弹窗盒） */
@@ -1549,6 +1719,8 @@ body {
   .draw-ring,
   .draw-fly,
   .top-pile-btn .play-card,
+  .discard-pile-btn .play-card,
+  .discard-delta-pop,
   .hand-card.is-new-draw,
   .flip-card-inner,
   .modal-layer,

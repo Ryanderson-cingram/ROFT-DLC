@@ -12,12 +12,14 @@ import {
   draftOptionsOf,
   eatDiceOf,
   eatLabel,
+  formatSeatPick,
   handHint,
   hasPlayerStatus,
   humanReason,
   playableIds,
   sayFor,
   sealedBySeat,
+  seatPicks,
   sortHand,
   wildColorLockFor,
 } from "../src/index.ts";
@@ -332,5 +334,24 @@ describe("view-model · 新引擎契约集成测试", () => {
       { seq: 21, who: "玩家1", what: "专精：定色「绿」", kind: "skill" },
       { seq: 20, who: "玩家1", what: "专精：底牌为 无色 变色，正在自选颜色", kind: "skill" },
     ]);
+
+    // 3) seatPicks + formatSeatPick：通用格式化座位级定色/属性，不混入全局歌声
+    const withPicks = projectView(
+      makeTable([[c("R", "1")], [c("Y", "3")], [c("G", "4")]], {
+        skills: ["heart-9", "club-5", null],
+        revealed: [true, true, false],
+        chosen: {
+          "heart-9": { key: "G", seat: 0 },
+          "club-5": { key: "战争序", seat: 1 },
+        },
+      }),
+      0,
+    );
+    expect(seatPicks(withPicks, 0)).toEqual([{ skillId: "heart-9", key: "G", seat: 0 }]);
+    expect(seatPicks(withPicks, 1)).toEqual([]); // 战争序属于全场光环，不进座位徽章
+    expect(formatSeatPick({ skillId: "heart-9", key: "G", seat: 0 })).toEqual({
+      text: "专精·绿",
+      color: "G",
+    });
   });
 });

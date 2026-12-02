@@ -33,6 +33,16 @@ export type EventCue =
   | {
       id: string;
       seq: number;
+      kind: "card_discard";
+      seat: number;
+      /** 02 §5：弃牌堆全公开，附带全部弃置牌面供飞入弃牌堆与堆顶落地动画复用。 */
+      cards: Card[];
+      durationMs: number;
+      blocking: false;
+    }
+  | {
+      id: string;
+      seq: number;
       kind: "punish_pulse";
       actors: number[];
       total: number;
@@ -114,6 +124,7 @@ export type EventCue =
 export const CUE_DURATIONS = {
   cardPlay: 280,
   cardDraw: 280,
+  cardDiscard: 360,
   punishPulse: 320,
   diceRoll: 1450,
   skillReveal: 1050,
@@ -160,6 +171,20 @@ export function planEventCues(events: readonly ClientEvent[], youSeat: number): 
           count,
           ...(privCards ? { cards: privCards } : {}),
           durationMs: CUE_DURATIONS.cardDraw,
+          blocking: false,
+        });
+        break;
+      }
+      case "cardsDiscarded": {
+        const cards = Array.isArray(p.cards) ? (p.cards as Card[]) : [];
+        if (cards.length === 0) break;
+        cues.push({
+          id,
+          seq: ev.seq,
+          kind: "card_discard",
+          seat: Number(p.seat ?? 0),
+          cards,
+          durationMs: CUE_DURATIONS.cardDiscard,
           blocking: false,
         });
         break;

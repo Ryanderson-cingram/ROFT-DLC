@@ -5,8 +5,10 @@ import { SEAT_AVATAR_GRADIENTS, skillArtBackgroundStyle } from "@roft/design-tok
 import { SkillCard } from "./SkillCard";
 
 export interface StatusBadgeItem {
-  kind: "seal" | "mark" | "rainbow";
+  kind: "seal" | "mark" | "rainbow" | "pick";
   text: string;
+  /** 可选色点（如专精定色等座位级带色属性）。 */
+  dotColor?: string;
 }
 
 export interface NakedSkillPopupProps {
@@ -112,6 +114,9 @@ export function NakedSkillPopup({
           <div className="naked-status-box">
             {activeStatuses.map((s, idx) => (
               <span key={`${s.kind}-${idx}`} className={`status-pill status-pill--${s.kind}`}>
+                {s.dotColor ? (
+                  <i className="status-dot" style={{ background: s.dotColor }} aria-hidden="true" />
+                ) : null}
                 {s.text}
               </span>
             ))}

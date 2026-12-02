@@ -27,6 +27,7 @@ const SAYINGS: Record<string, string> = {
   network: "网络连接中断，正在尝试重连。",
   disconnected: "长连接已断开，请稍候重连。",
   timeout: "请求超时，请检查网络后重试。",
+  meta_in_flight: "上一条房间操作还在处理中，请稍候。",
   unauthenticated: "登录状态已失效，请重新登录。",
 
   // —— 轮次与阶段 ——

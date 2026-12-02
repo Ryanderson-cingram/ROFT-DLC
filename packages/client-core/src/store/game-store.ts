@@ -53,6 +53,7 @@ export class GameStore {
       cues: [],
       pending: null,
       inFlightAction: null,
+      pendingMetaOp: null,
       error: null,
       roomClosedReason: null,
       submitting: false,
@@ -118,6 +119,7 @@ export class GameStore {
         cues: [],
         pending: null,
         inFlightAction: null,
+        pendingMetaOp: null,
         handDelta: { addedIds: [], removedIds: [] },
       });
     } else {
@@ -279,12 +281,28 @@ export class GameStore {
   // ────────────────────────────────────── 内部消息与状态归约
 
   private async runMeta(op: RoomMetaOp): Promise<MetaSendResult> {
-    this.patch({ error: null });
-    const res = await this.transport.sendMeta(op);
-    if (!res.ok) {
-      this.patch({ error: { kind: "action", reason: res.reason, text: humanReason(res.reason) } });
+    if (this.state.pendingMetaOp !== null) {
+      return { ok: false, reason: "meta_in_flight" };
     }
-    return res;
+    this.patch({ pendingMetaOp: op, error: null });
+    try {
+      const res = await this.transport.sendMeta(op);
+      if (!res.ok) {
+        this.patch({
+          pendingMetaOp: null,
+          error: { kind: "action", reason: res.reason, text: humanReason(res.reason) },
+        });
+      } else {
+        this.patch({ pendingMetaOp: null });
+      }
+      return res;
+    } catch {
+      this.patch({
+        pendingMetaOp: null,
+        error: { kind: "action", reason: "network", text: humanReason("network") },
+      });
+      return { ok: false, reason: "network" };
+    }
   }
 
   private async applyResolution(resolution: IntentResolution): Promise<ActionSendResult | null> {

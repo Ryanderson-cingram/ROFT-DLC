@@ -1,5 +1,5 @@
 import type { Action, Card, ClientSnapshot, ShuffleChoice, SkillBehavior } from "@roft/engine";
-import type { ClientEvent, RoomInfo, RoomMember } from "@roft/protocol";
+import type { ClientEvent, RoomInfo, RoomMember, RoomMetaOp } from "@roft/protocol";
 import type { EventCue } from "../motion/event-cues.ts";
 import type { ConnectionState } from "../transport/types.ts";
 import type { HandDelta } from "../view-model/cards.ts";
@@ -54,6 +54,8 @@ export interface GameStoreState {
   pending: PendingInput | null;
   /** 已通过输入校验、正在飞向服务端的在途动作（乐观反馈唯一真相源，UI 零规则重复）。 */
   inFlightAction: Action | null;
+  /** 正在飞向服务端的房间元操作（添加/请离 AI、准备、开局、重开），供 UI 展示精确 loading 与防连点。 */
+  pendingMetaOp: RoomMetaOp | null;
   error: ChannelError | null;
   roomClosedReason: string | null;
   submitting: boolean;

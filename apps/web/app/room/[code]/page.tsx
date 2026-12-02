@@ -17,6 +17,8 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
   const { store, state, authError, authRequired } = useRoomGameStore(code);
   const { playSfx, syncBgm } = useAudio();
   const [copied, setCopied] = useState(false);
+  const [addingSlotIdx, setAddingSlotIdx] = useState<number | null>(null);
+  const [metaRetryHint, setMetaRetryHint] = useState<string | null>(null);
 
   useEffect(() => {
     syncBgm(LOBBY_BGM);
@@ -25,6 +27,12 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
   const room = state?.room;
   const members = state?.members ?? [];
   const youUserId = state?.user?.id;
+  const pendingMetaOp = state?.pendingMetaOp ?? null;
+  const addingBot = pendingMetaOp?.op === "addBot";
+  const removingBotId = pendingMetaOp?.op === "removeBot" ? pendingMetaOp.userId : null;
+  const togglingReady = pendingMetaOp?.op === "toggleReady";
+  const startingGame = Boolean(state?.submitting);
+  const metaBusy = pendingMetaOp !== null || startingGame;
   const prevMemberCountRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -87,6 +95,50 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
     router.push("/");
   };
 
+  const handleAddBot = async (slotIdx: number) => {
+    if (!isHost || !store || metaBusy) return;
+    playSfx("ui_click");
+    setMetaRetryHint(null);
+    setAddingSlotIdx(slotIdx);
+    const res = await store.addBot();
+    setAddingSlotIdx(null);
+    if (!res.ok) {
+      playSfx("ui_error");
+      setMetaRetryHint("添加 AI 失败，请点击空位重试。");
+    }
+  };
+
+  const handleRemoveBot = async (botUserId: string) => {
+    if (!isHost || !store || metaBusy) return;
+    playSfx("ui_click");
+    setMetaRetryHint(null);
+    const res = await store.removeBot(botUserId);
+    if (!res.ok) {
+      playSfx("ui_error");
+      setMetaRetryHint("请离 AI 失败，请稍后重试。");
+    }
+  };
+
+  const handleToggleReady = async () => {
+    if (!store || !selfMember || metaBusy) return;
+    playSfx("room_ready");
+    setMetaRetryHint(null);
+    const res = await store.toggleReady(!selfMember.ready);
+    if (!res.ok) {
+      playSfx("ui_error");
+    }
+  };
+
+  const handleStartGame = async () => {
+    if (!canStart || !store || metaBusy) return;
+    playSfx("ui_click");
+    setMetaRetryHint(null);
+    const res = await store.startGame();
+    if (!res.ok) {
+      playSfx("ui_error");
+    }
+  };
+
   const emptyCount = Math.max(0, 4 - members.length);
 
   return (
@@ -134,9 +186,14 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
                     type="button"
                     className="seat-kick"
                     aria-label={`请离 ${m.username}`}
-                    onClick={() => void store?.removeBot(m.userId)}
+                    disabled={metaBusy}
+                    onClick={() => void handleRemoveBot(m.userId)}
                   >
-                    ×
+                    {removingBotId === m.userId ? (
+                      <span className="btn-spinner" aria-hidden="true" />
+                    ) : (
+                      "×"
+                    )}
                   </button>
                 ) : null}
 
@@ -166,25 +223,45 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
             );
           })}
 
-          {Array.from({ length: emptyCount }).map((_, idx) => (
-            <button
-              key={`empty-${idx}`}
-              type="button"
-              className="lobby-seat is-empty"
-              disabled={!isHost}
-              onClick={() => isHost && void store?.addBot()}
-            >
-              <strong style={{ fontSize: 26, color: "var(--gold)" }}>+</strong>
-              <span style={{ color: "var(--ink-soft)", fontSize: 12 }}>
-                {isHost ? "添加 AI 补位" : "等待玩家加入"}
-              </span>
-            </button>
-          ))}
+          {Array.from({ length: emptyCount }).map((_, idx) => {
+            const isAddingHere = addingBot && (addingSlotIdx === idx || (addingSlotIdx === null && idx === 0));
+            return (
+              <button
+                key={`empty-${idx}`}
+                type="button"
+                className="lobby-seat is-empty"
+                disabled={!isHost || metaBusy}
+                aria-busy={isAddingHere}
+                data-testid={`add-bot-slot-${idx}`}
+                onClick={() => void handleAddBot(idx)}
+              >
+                {isAddingHere ? (
+                  <>
+                    <span className="btn-spinner btn-spinner--lg" aria-hidden="true" />
+                    <span style={{ color: "var(--gold-hi)", fontSize: 12, fontWeight: 800 }}>
+                      正在添加 AI…
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <strong style={{ fontSize: 26, color: "var(--gold)" }}>+</strong>
+                    <span style={{ color: "var(--ink-soft)", fontSize: 12 }}>
+                      {isHost ? "添加 AI 补位" : "等待玩家加入"}
+                    </span>
+                  </>
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        {authError || state?.error ? (
-          <div className="room-pill" style={{ justifyContent: "center", borderColor: "var(--danger)", color: "#ffb8c4" }}>
-            {authError ?? state?.error?.text}
+        {authError || state?.error || metaRetryHint ? (
+          <div
+            className="room-pill"
+            role="alert"
+            style={{ justifyContent: "center", borderColor: "var(--danger)", color: "#ffb8c4" }}
+          >
+            {authError ?? state?.error?.text ?? metaRetryHint}
           </div>
         ) : null}
       </main>
@@ -193,31 +270,42 @@ export default function RoomPage({ params }: { params: Promise<{ code: string }>
         <button
           type="button"
           className={`btn ${selfMember?.ready ? "btn--indigo" : "btn--ghost"}`}
-          disabled={!store || !selfMember}
-          onClick={() => {
-            playSfx("room_ready");
-            void store?.toggleReady(!selfMember?.ready);
-          }}
+          disabled={!store || !selfMember || metaBusy}
+          aria-busy={togglingReady}
+          onClick={() => void handleToggleReady()}
         >
-          {selfMember?.ready ? "已准备 ✓" : "点击准备"}
+          {togglingReady ? (
+            <>
+              <span className="btn-spinner" aria-hidden="true" />
+              <span>提交中…</span>
+            </>
+          ) : selfMember?.ready ? (
+            "已准备 ✓"
+          ) : (
+            "点击准备"
+          )}
         </button>
         <button
           type="button"
           className="btn btn--gold"
-          disabled={!canStart}
-          onClick={() => {
-            if (!canStart) return;
-            playSfx("ui_click");
-            void store?.startGame();
-          }}
+          disabled={!canStart || metaBusy}
+          aria-busy={startingGame}
+          onClick={() => void handleStartGame()}
         >
-          {members.length < 3
-            ? `需满 3 人 (${members.length}/3)`
-            : notReadyCount > 0
-              ? `等待 ${notReadyCount} 人准备`
-              : isHost
-                ? "开始开桌 ›"
-                : "等待房主开桌"}
+          {startingGame ? (
+            <>
+              <span className="btn-spinner" aria-hidden="true" />
+              <span>开桌中…</span>
+            </>
+          ) : members.length < 3 ? (
+            `需满 3 人 (${members.length}/3)`
+          ) : notReadyCount > 0 ? (
+            `等待 ${notReadyCount} 人准备`
+          ) : isHost ? (
+            "开始开桌 ›"
+          ) : (
+            "等待房主开桌"
+          )}
         </button>
       </footer>
     </div>

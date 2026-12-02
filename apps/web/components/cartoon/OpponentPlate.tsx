@@ -1,13 +1,17 @@
 "use client";
 
-import type { SnapshotPlayer } from "@roft/engine";
-import { hasPlayerStatus, skillById } from "@roft/client-core";
-import { SEAT_AVATAR_GRADIENTS, skillArtBackgroundStyle, SUIT_TOKENS } from "@roft/design-tokens";
+import type { ClientSnapshot, SnapshotPlayer } from "@roft/engine";
+import { formatSeatPick, hasPlayerStatus, seatPicks, skillById } from "@roft/client-core";
+import { SEAT_AVATAR_GRADIENTS, skillArtBackgroundStyle, SUIT_TOKENS, UNO_COLORS } from "@roft/design-tokens";
 import type { StatusBadgeItem } from "./NakedSkillPopup";
 
 export type SeatPlacement = "north" | "nw" | "ne" | "west" | "east";
 
-export function extractPlayerStatuses(player: SnapshotPlayer, nameOf?: (seat: number) => string): StatusBadgeItem[] {
+export function extractPlayerStatuses(
+  player: SnapshotPlayer,
+  nameOf?: (seat: number) => string,
+  snapshot?: ClientSnapshot,
+): StatusBadgeItem[] {
   const out: StatusBadgeItem[] = [];
   for (const st of player.statuses) {
     if (st.id === "封印") {
@@ -17,6 +21,16 @@ export function extractPlayerStatuses(player: SnapshotPlayer, nameOf?: (seat: nu
       out.push({ kind: "rainbow", text: "五彩" });
     } else {
       out.push({ kind: "mark", text: st.id });
+    }
+  }
+  if (snapshot) {
+    for (const pick of seatPicks(snapshot, player.seat)) {
+      const formatted = formatSeatPick(pick);
+      out.push({
+        kind: "pick",
+        text: formatted.text,
+        ...(formatted.color ? { dotColor: UNO_COLORS[formatted.color].base } : {}),
+      });
     }
   }
   for (const sm of player.seatModifiers ?? []) {
@@ -32,6 +46,7 @@ export function extractPlayerStatuses(player: SnapshotPlayer, nameOf?: (seat: nu
 
 export interface OpponentPlateProps {
   player: SnapshotPlayer;
+  snapshot?: ClientSnapshot;
   name: string;
   placement: SeatPlacement;
   isActing: boolean;
@@ -44,11 +59,12 @@ export interface OpponentPlateProps {
 /**
  * 对手一体名牌框：
  * - 头像 + 名字 + 技能收在一个整体铭牌内，点击直接裸弹技能卡；
- * - 铭牌外侧紧贴 魂/盗/异/封印/五彩 实时徽章；
+ * - 铭牌外侧紧贴 魂/盗/异/封印/五彩/座位级定色属性 实时徽章；
  * - 漏喊 UNO 时，右侧弹出大号红金立体圆形「抓」按钮（与 UNO! 同款）。
  */
 export function OpponentPlate({
   player,
+  snapshot,
   name,
   placement,
   isActing,
@@ -61,7 +77,7 @@ export function OpponentPlate({
   const avatarStyle =
     player.revealed && player.skillId ? skillArtBackgroundStyle(player.skillId, "avatar") : null;
   const sealed = hasPlayerStatus(player, "封印");
-  const statuses = extractPlayerStatuses(player);
+  const statuses = extractPlayerStatuses(player, undefined, snapshot);
   const unoAlert = player.handCount === 1;
 
   return (
@@ -127,6 +143,9 @@ export function OpponentPlate({
         <div className="opp-status-row">
           {statuses.map((st, idx) => (
             <span key={`${st.kind}-${idx}`} className={`status-pill status-pill--${st.kind}`}>
+              {st.dotColor ? (
+                <i className="status-dot" style={{ background: st.dotColor }} aria-hidden="true" />
+              ) : null}
               {st.text}
             </span>
           ))}
