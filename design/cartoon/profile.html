@@ -1,0 +1,2436 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="day">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>玩家名片 · 诸神降临 4.1</title>
+  <style>
+    /* ==========================================================================
+       ROFT-DLC · 温柔扁平卡通玩家主页（Pure HTML Prototype）
+       设计原则：
+       - 暖奶霜纸面 + 柔和可可描边 + 轻扁平立体阴影（零信息堆砌）
+       - 每屏单一情绪焦点，大量呼吸留白
+       - 四花色主色与 @roft/design-tokens 严格对齐：
+         ♠ #2d5585 / ♥ #c62849 / ♦ #c97316 / ♣ #1c7c54
+       - 多层滚动视差 + 指针轻视差 + 弹簧入场 + 互动彩蛋
+       ========================================================================== */
+
+    :root {
+      /* 晨光暖纸（默认 · 温柔治愈） */
+      --bg: #fbf6ee;
+      --bg-soft: #f4ebdc;
+      --surface: #ffffff;
+      --surface-tint: #fffbf4;
+      --ink: #3a2328;
+      --ink-soft: #7b6467;
+      --ink-mute: #a89393;
+      --line: #e9dcc9;
+      --line-strong: #3a2328;
+      --shadow-flat: #e6d7c1;
+      --shadow-soft: rgba(74, 46, 40, 0.08);
+      --cloud: rgba(255, 255, 255, 0.82);
+      --nav-bg: rgba(251, 246, 238, 0.78);
+
+      /* 四花色官方主色 + 温柔浅底 */
+      --spade: #2d5585;
+      --spade-hi: #7cc0ff;
+      --spade-bg: #edf4fc;
+
+      --heart: #c62849;
+      --heart-hi: #ff8aa0;
+      --heart-bg: #fdf0f3;
+
+      --diamond: #c97316;
+      --diamond-hi: #ffd47a;
+      --diamond-bg: #fef5e7;
+
+      --club: #1c7c54;
+      --club-hi: #7ce8b4;
+      --club-bg: #ebf8f1;
+
+      /* 当前跟随本命技能变化的柔和氛围色 */
+      --accent: var(--spade);
+      --accent-hi: var(--spade-hi);
+      --accent-bg: var(--spade-bg);
+
+      --gold: #efb428;
+      --gold-bg: #fff6db;
+      --win: #28a970;
+      --win-bg: #e7f8ef;
+      --loss: #e26d82;
+      --loss-bg: #fdeef1;
+      --draw: #7888b2;
+      --draw-bg: #eff2fa;
+
+      --radius-xl: 32px;
+      --radius-lg: 24px;
+      --radius-md: 18px;
+      --radius-pill: 999px;
+
+      --ease-spring: cubic-bezier(0.22, 1.32, 0.36, 1);
+      --ease-gentle: cubic-bezier(0.22, 0.85, 0.32, 1);
+
+      --font-sans: "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+      --font-num: "SF Pro Rounded", "Arial Rounded MT Bold", "Trebuchet MS", var(--font-sans);
+    }
+
+    /* 暮夜柔绒（可选暗色主题 · 呼应牌桌夜空） */
+    [data-theme="night"] {
+      --bg: #17122b;
+      --bg-soft: #211a3b;
+      --surface: #261e45;
+      --surface-tint: #2e2552;
+      --ink: #fff6ea;
+      --ink-soft: #c5b8dc;
+      --ink-mute: #8c7ea8;
+      --line: #3b3063;
+      --line-strong: #f6e7d2;
+      --shadow-flat: #100c20;
+      --shadow-soft: rgba(6, 4, 18, 0.45);
+      --cloud: rgba(124, 102, 189, 0.14);
+      --nav-bg: rgba(23, 18, 43, 0.78);
+
+      --spade-bg: rgba(45, 85, 133, 0.28);
+      --heart-bg: rgba(198, 40, 73, 0.24);
+      --diamond-bg: rgba(201, 115, 22, 0.24);
+      --club-bg: rgba(28, 124, 84, 0.26);
+      --gold-bg: rgba(239, 180, 40, 0.2);
+      --win-bg: rgba(40, 169, 112, 0.22);
+      --loss-bg: rgba(226, 109, 130, 0.22);
+      --draw-bg: rgba(120, 136, 178, 0.22);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html {
+      scroll-behavior: smooth;
+      font-size: 16px;
+      background: var(--bg);
+      color: var(--ink);
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg);
+      color: var(--ink);
+      line-height: 1.6;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+      transition: background 0.55s var(--ease-gentle), color 0.45s ease;
+    }
+
+    button {
+      font: inherit;
+      color: inherit;
+      background: none;
+      border: 0;
+      cursor: pointer;
+    }
+
+    button:focus-visible,
+    a:focus-visible {
+      outline: 3px solid var(--accent-hi);
+      outline-offset: 3px;
+    }
+
+    /* ==========================================================================
+       多层视差柔光背景（云朵 + 淡花色徽记 + 柔光晕）
+       ========================================================================== */
+    .parallax-sky {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      overflow: hidden;
+    }
+
+    .sky-blob {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(72px);
+      opacity: 0.45;
+      transition: background 0.8s var(--ease-gentle), opacity 0.6s ease;
+      will-change: transform;
+    }
+
+    .sky-blob--a {
+      width: 520px;
+      height: 520px;
+      top: -120px;
+      right: -80px;
+      background: var(--accent-hi);
+      opacity: 0.26;
+    }
+
+    .sky-blob--b {
+      width: 440px;
+      height: 440px;
+      top: 42%;
+      left: -140px;
+      background: var(--diamond-hi);
+      opacity: 0.22;
+    }
+
+    .sky-blob--c {
+      width: 460px;
+      height: 460px;
+      bottom: -140px;
+      right: 12%;
+      background: var(--club-hi);
+      opacity: 0.18;
+    }
+
+    .sky-float {
+      position: absolute;
+      will-change: transform;
+      user-select: none;
+    }
+
+    .sky-cloud {
+      fill: var(--cloud);
+      transition: fill 0.5s ease;
+    }
+
+    .sky-charm {
+      font-size: 26px;
+      opacity: 0.13;
+      color: var(--ink);
+      transition: color 0.5s ease;
+    }
+
+    /* ==========================================================================
+       极简悬浮顶栏 + 右侧章节呼吸点
+       ========================================================================== */
+    .topbar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 40;
+      height: 68px;
+      padding: 0 clamp(18px, 4vw, 44px);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: var(--nav-bg);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid transparent;
+      transition: border-color 0.3s ease, background 0.4s ease;
+    }
+
+    .topbar.is-scrolled {
+      border-bottom-color: var(--line);
+    }
+
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: var(--ink);
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: 0.02em;
+    }
+
+    .brand-dot {
+      width: 34px;
+      height: 34px;
+      border-radius: 12px;
+      background: var(--surface);
+      border: 2px solid var(--line);
+      box-shadow: 0 3px 0 var(--shadow-flat);
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+      transition: transform 0.25s var(--ease-spring);
+    }
+
+    .brand-link:hover .brand-dot {
+      transform: translateY(-2px) rotate(-6deg);
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 38px;
+      padding: 0 15px;
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      border: 2px solid var(--line);
+      box-shadow: 0 3px 0 var(--shadow-flat);
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      transition: transform 0.22s var(--ease-spring), box-shadow 0.22s ease, border-color 0.25s ease;
+    }
+
+    .pill-btn:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent-hi);
+    }
+
+    .pill-btn:active {
+      transform: translateY(1px);
+      box-shadow: 0 1px 0 var(--shadow-flat);
+    }
+
+    .pill-btn--primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #ffffff;
+      box-shadow: 0 4px 0 rgba(0, 0, 0, 0.16);
+    }
+
+    .pill-btn--primary:hover {
+      border-color: var(--accent);
+      filter: brightness(1.06);
+    }
+
+    /* 顶部轻进度细线 */
+    .scroll-progress {
+      position: fixed;
+      top: 67px;
+      left: 0;
+      height: 3px;
+      width: 100%;
+      z-index: 41;
+      transform-origin: left center;
+      transform: scaleX(0);
+      background: linear-gradient(90deg, var(--spade-hi), var(--heart-hi), var(--diamond-hi), var(--club-hi));
+      opacity: 0.85;
+      pointer-events: none;
+    }
+
+    /* 右侧章节导航点（桌面端） */
+    .chapter-rail {
+      position: fixed;
+      right: 22px;
+      top: 50%;
+      transform: translateY(-50%);
+      z-index: 35;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .chapter-dot {
+      position: relative;
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+      background: var(--line);
+      transition: transform 0.35s var(--ease-spring), background 0.35s ease, height 0.35s var(--ease-spring);
+    }
+
+    .chapter-dot::before {
+      content: attr(data-label);
+      position: absolute;
+      right: 20px;
+      top: 50%;
+      transform: translateY(-50%) translateX(6px);
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      border: 1.5px solid var(--line);
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-soft);
+      white-space: nowrap;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.25s var(--ease-gentle);
+    }
+
+    .chapter-dot:hover::before {
+      opacity: 1;
+      transform: translateY(-50%) translateX(0);
+    }
+
+    .chapter-dot.is-active {
+      height: 26px;
+      background: var(--accent);
+    }
+
+    /* ==========================================================================
+       主容器：每屏慷慨留白，柔和叙事节奏
+       ========================================================================== */
+    main {
+      position: relative;
+      z-index: 1;
+    }
+
+    .story-section {
+      min-height: 100svh;
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: clamp(96px, 12vh, 136px) clamp(20px, 5vw, 48px) clamp(72px, 10vh, 110px);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+    }
+
+    .section-head {
+      margin-bottom: clamp(32px, 5vh, 52px);
+      max-width: 560px;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 5px 13px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-bg);
+      color: var(--accent);
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      margin-bottom: 14px;
+      transition: background 0.5s ease, color 0.5s ease;
+    }
+
+    .section-title {
+      font-size: clamp(28px, 4.2vw, 40px);
+      font-weight: 800;
+      line-height: 1.2;
+      letter-spacing: -0.02em;
+      margin-bottom: 10px;
+    }
+
+    .section-sub {
+      font-size: 15.5px;
+      color: var(--ink-soft);
+      line-height: 1.7;
+    }
+
+    /* 通用入场弹簧动画 */
+    .reveal {
+      opacity: 0;
+      transform: translateY(28px) scale(0.985);
+      transition: opacity 0.72s var(--ease-gentle), transform 0.78s var(--ease-spring);
+      transition-delay: var(--d, 0ms);
+    }
+
+    .reveal.is-visible {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+
+    /* 扁平温柔卡片基座 */
+    .soft-card {
+      background: var(--surface);
+      border: 2px solid var(--line);
+      border-radius: var(--radius-lg);
+      box-shadow: 0 7px 0 var(--shadow-flat), 0 18px 36px var(--shadow-soft);
+      transition: transform 0.35s var(--ease-spring), box-shadow 0.35s ease, border-color 0.35s ease, background 0.45s ease;
+    }
+
+    /* ==========================================================================
+       Screen 1 · 温柔初见 Hero
+       ========================================================================== */
+    .hero-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.15fr) minmax(280px, 0.85fr);
+      gap: clamp(32px, 6vw, 72px);
+      align-items: center;
+    }
+
+    .hero-identity {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+
+    .hero-avatar-wrap {
+      position: relative;
+      flex-shrink: 0;
+    }
+
+    .hero-avatar {
+      width: 88px;
+      height: 88px;
+      border-radius: 50%;
+      border: 3.5px solid var(--surface);
+      box-shadow: 0 0 0 2.5px var(--line-strong), 0 8px 0 var(--shadow-flat);
+      background-size: cover;
+      background-position: center;
+      transition: transform 0.4s var(--ease-spring), background-image 0.4s ease;
+    }
+
+    .hero-avatar-wrap:hover .hero-avatar {
+      transform: scale(1.06) rotate(-4deg);
+    }
+
+    .hero-avatar-ring {
+      position: absolute;
+      inset: -8px;
+      border-radius: 50%;
+      border: 2px dashed var(--accent-hi);
+      opacity: 0.7;
+      animation: gentleSpin 26s linear infinite;
+      pointer-events: none;
+    }
+
+    @keyframes gentleSpin {
+      to { transform: rotate(360deg); }
+    }
+
+    .hero-name-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .hero-name {
+      font-size: clamp(32px, 4.8vw, 46px);
+      font-weight: 800;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+    }
+
+    .title-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--gold-bg);
+      color: #a66c00;
+      border: 1.5px solid rgba(239, 180, 40, 0.45);
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+
+    [data-theme="night"] .title-chip {
+      color: #ffd978;
+    }
+
+    .hero-bio {
+      color: var(--ink-soft);
+      font-size: 15px;
+    }
+
+    .hero-quote {
+      font-size: 16px;
+      color: var(--ink-soft);
+      margin-bottom: 30px;
+      max-width: 440px;
+      line-height: 1.75;
+    }
+
+    /* 极简三数：一眼看懂，毫无压力 */
+    .hero-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 28px;
+    }
+
+    .metric-pill {
+      padding: 18px 16px;
+      border-radius: var(--radius-md);
+      background: var(--surface);
+      border: 2px solid var(--line);
+      box-shadow: 0 5px 0 var(--shadow-flat);
+      transition: transform 0.28s var(--ease-spring), border-color 0.28s ease;
+    }
+
+    .metric-pill:hover {
+      transform: translateY(-4px);
+      border-color: var(--accent-hi);
+    }
+
+    .metric-val {
+      font-family: var(--font-num);
+      font-size: clamp(24px, 3.2vw, 32px);
+      font-weight: 800;
+      line-height: 1.15;
+      color: var(--ink);
+    }
+
+    .metric-val small {
+      font-size: 0.55em;
+      font-weight: 700;
+      color: var(--ink-soft);
+      margin-left: 2px;
+    }
+
+    .metric-label {
+      margin-top: 4px;
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+
+    .hero-cta-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    /* 右侧：互动 3D 视差本命技能卡舞台 */
+    .showcase-stage {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      perspective: 1100px;
+    }
+
+    .showcase-halo {
+      position: absolute;
+      width: 310px;
+      height: 310px;
+      border-radius: 50%;
+      background: radial-gradient(circle, var(--accent-hi), transparent 68%);
+      opacity: 0.34;
+      top: 24px;
+      filter: blur(18px);
+      transition: background 0.6s ease;
+      pointer-events: none;
+    }
+
+    .feature-card {
+      position: relative;
+      width: min(310px, 84vw);
+      padding: 16px 16px 20px;
+      border-radius: 28px;
+      background: var(--surface);
+      border: 3px solid var(--line-strong);
+      box-shadow: 0 12px 0 var(--shadow-flat), 0 26px 48px var(--shadow-soft);
+      transform-style: preserve-3d;
+      transition: transform 0.16s ease-out, box-shadow 0.3s ease;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .feature-card.is-switching {
+      animation: cardPop 0.45s var(--ease-spring);
+    }
+
+    @keyframes cardPop {
+      0%   { transform: scale(0.94) rotate(-2deg); }
+      55%  { transform: scale(1.03) rotate(1deg); }
+      100% { transform: scale(1) rotate(0); }
+    }
+
+    .feature-art-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 20px;
+      overflow: hidden;
+      border: 2.5px solid var(--line-strong);
+      background: var(--accent-bg);
+      transform: translateZ(18px);
+    }
+
+    .feature-art-img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.45s var(--ease-spring);
+    }
+
+    .feature-card:hover .feature-art-img {
+      transform: scale(1.04);
+    }
+
+    .feature-sheen {
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at var(--mx, 50%) var(--my, 35%), rgba(255, 255, 255, 0.32), transparent 58%);
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      pointer-events: none;
+    }
+
+    .feature-card:hover .feature-sheen {
+      opacity: 1;
+    }
+
+    .suit-shield {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: var(--surface);
+      border: 2.5px solid var(--line-strong);
+      box-shadow: 0 3px 0 rgba(0, 0, 0, 0.14);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 2px;
+      font-weight: 900;
+      font-size: 16px;
+      color: var(--accent);
+      transform: translateZ(28px);
+    }
+
+    .feature-foot {
+      margin-top: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 4px;
+      transform: translateZ(12px);
+    }
+
+    .feature-name {
+      font-size: 21px;
+      font-weight: 800;
+      line-height: 1.2;
+    }
+
+    .feature-tag {
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+
+    .feature-wr {
+      padding: 6px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-bg);
+      color: var(--accent);
+      font-family: var(--font-num);
+      font-size: 14px;
+      font-weight: 800;
+    }
+
+    .switcher-dots {
+      margin-top: 20px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .suit-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      border: 2px solid var(--line);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-soft);
+      transition: transform 0.25s var(--ease-spring), border-color 0.25s ease, color 0.25s ease, background 0.25s ease;
+    }
+
+    .suit-dot:hover {
+      transform: translateY(-2px);
+    }
+
+    .suit-dot.is-active {
+      border-color: var(--accent);
+      background: var(--accent-bg);
+      color: var(--accent);
+      transform: translateY(-2px);
+    }
+
+    .scroll-hint {
+      margin-top: clamp(32px, 6vh, 56px);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      align-self: center;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink-mute);
+      text-decoration: none;
+      animation: floatY 2.6s ease-in-out infinite;
+    }
+
+    @keyframes floatY {
+      0%, 100% { transform: translateY(0); }
+      50%      { transform: translateY(6px); }
+    }
+
+    /* ==========================================================================
+       Screen 2 · 本命技能与图鉴进度
+       ========================================================================== */
+    .mastery-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 22px;
+      margin-bottom: 34px;
+    }
+
+    .mastery-card {
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      text-align: left;
+      cursor: pointer;
+    }
+
+    .mastery-card:hover {
+      transform: translateY(-8px) rotate(-0.8deg);
+      border-color: var(--card-accent, var(--accent));
+    }
+
+    .mastery-thumb {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 1;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 2px solid var(--line);
+    }
+
+    .mastery-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+      transition: transform 0.5s var(--ease-spring);
+    }
+
+    .mastery-card:hover .mastery-thumb img {
+      transform: scale(1.06);
+    }
+
+    .mastery-rank {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      border: 2px solid var(--line-strong);
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--card-accent, var(--ink));
+    }
+
+    .mastery-top {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .mastery-title {
+      font-size: 19px;
+      font-weight: 800;
+    }
+
+    .mastery-games {
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+
+    .bar-track {
+      height: 10px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-soft);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      width: 0;
+      border-radius: var(--radius-pill);
+      background: var(--card-accent, var(--accent));
+      transition: width 1.05s var(--ease-spring);
+    }
+
+    .is-visible .bar-fill {
+      width: var(--pct, 60%);
+    }
+
+    .mastery-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+
+    .mastery-meta b {
+      color: var(--ink);
+      font-family: var(--font-num);
+    }
+
+    /* 轻量收集条（替代原版 60 齿复杂命盘） */
+    .collection-bar {
+      padding: 22px 26px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .coll-left {
+      flex: 1 1 280px;
+    }
+
+    .coll-head {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .coll-title {
+      font-size: 15px;
+      font-weight: 800;
+    }
+
+    .coll-num {
+      font-family: var(--font-num);
+      font-size: 14px;
+      color: var(--ink-soft);
+      font-weight: 700;
+    }
+
+    .coll-num b {
+      color: var(--ink);
+      font-size: 18px;
+    }
+
+    .god-pips {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .god-label {
+      font-size: 12.5px;
+      color: var(--ink-soft);
+      font-weight: 700;
+      margin-right: 4px;
+    }
+
+    .god-pip {
+      width: 34px;
+      height: 34px;
+      border-radius: 12px;
+      border: 2px solid var(--line);
+      background: var(--bg-soft);
+      display: grid;
+      place-items: center;
+      font-size: 15px;
+      color: var(--ink-mute);
+      transition: transform 0.3s var(--ease-spring);
+    }
+
+    .god-pip.is-on {
+      background: var(--gold-bg);
+      border-color: var(--gold);
+      color: #b07400;
+      box-shadow: 0 3px 0 rgba(239, 180, 40, 0.3);
+    }
+
+    .god-pip:hover {
+      transform: translateY(-3px) scale(1.08);
+    }
+
+    /* ==========================================================================
+       Screen 3 · 近期手感柔和曲线
+       ========================================================================== */
+    .wave-card {
+      padding: clamp(22px, 4vw, 34px);
+    }
+
+    .wave-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 24px;
+    }
+
+    .wave-stats {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .mini-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 13px;
+      border-radius: var(--radius-pill);
+      font-size: 13px;
+      font-weight: 700;
+      background: var(--bg-soft);
+      color: var(--ink-soft);
+    }
+
+    .mini-chip--win { background: var(--win-bg); color: var(--win); }
+    .mini-chip--gold { background: var(--gold-bg); color: #a66c00; }
+    [data-theme="night"] .mini-chip--gold { color: #ffd978; }
+
+    .wave-inspector {
+      min-height: 44px;
+      padding: 8px 16px;
+      border-radius: var(--radius-pill);
+      background: var(--surface-tint);
+      border: 1.5px solid var(--line);
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13.5px;
+      color: var(--ink-soft);
+      font-weight: 600;
+      transition: transform 0.25s var(--ease-spring), border-color 0.25s ease;
+    }
+
+    .wave-inspector b {
+      color: var(--ink);
+    }
+
+    .wave-badge {
+      padding: 2px 9px;
+      border-radius: var(--radius-pill);
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .wave-badge--W { background: var(--win-bg); color: var(--win); }
+    .wave-badge--L { background: var(--loss-bg); color: var(--loss); }
+    .wave-badge--D { background: var(--draw-bg); color: var(--draw); }
+
+    .wave-svg-wrap {
+      position: relative;
+      width: 100%;
+      margin: 8px 0 22px;
+    }
+
+    .wave-svg {
+      width: 100%;
+      height: 170px;
+      overflow: visible;
+      display: block;
+    }
+
+    .wave-baseline {
+      stroke: var(--line);
+      stroke-width: 1.5;
+      stroke-dasharray: 5 6;
+    }
+
+    .wave-path {
+      fill: none;
+      stroke: var(--accent);
+      stroke-width: 4;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      stroke-dasharray: 1200;
+      stroke-dashoffset: 1200;
+      transition: stroke-dashoffset 1.35s var(--ease-gentle), stroke 0.5s ease;
+    }
+
+    .is-visible .wave-path {
+      stroke-dashoffset: 0;
+    }
+
+    .wave-area {
+      opacity: 0;
+      transition: opacity 0.9s ease 0.35s;
+    }
+
+    .is-visible .wave-area {
+      opacity: 1;
+    }
+
+    .wave-dot {
+      cursor: pointer;
+      transition: r 0.22s var(--ease-spring), stroke-width 0.22s ease;
+    }
+
+    /* 下方 16 颗可点小圆珠 */
+    .bead-row {
+      display: grid;
+      grid-template-columns: repeat(16, minmax(0, 1fr));
+      gap: 8px;
+    }
+
+    .bead {
+      aspect-ratio: 1;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      font-family: var(--font-num);
+      font-size: 11px;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      transition: transform 0.25s var(--ease-spring), border-color 0.2s ease, box-shadow 0.2s ease;
+    }
+
+    .bead--W { background: var(--win-bg); color: var(--win); }
+    .bead--L { background: var(--loss-bg); color: var(--loss); }
+    .bead--D { background: var(--draw-bg); color: var(--draw); }
+
+    .bead:hover,
+    .bead.is-active {
+      transform: translateY(-4px) scale(1.16);
+      border-color: var(--line-strong);
+      box-shadow: 0 4px 0 var(--shadow-flat);
+    }
+
+    /* ==========================================================================
+       Screen 4 · 牌桌小记（三张清爽互动卡片）
+       ========================================================================== */
+    .quirks-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 22px;
+    }
+
+    .quirk-card {
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .quirk-card:hover {
+      transform: translateY(-5px);
+    }
+
+    .quirk-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .quirk-title {
+      font-size: 17px;
+      font-weight: 800;
+    }
+
+    .quirk-tag {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-mute);
+    }
+
+    /* 1. 盟友与宿敌 */
+    .bond-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .bond-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-tint);
+      border: 1.5px solid var(--line);
+      transition: transform 0.25s var(--ease-spring);
+    }
+
+    .bond-row:hover {
+      transform: translateX(4px);
+    }
+
+    .bond-avatar {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 2px solid var(--line-strong);
+      background-size: cover;
+      background-position: center;
+      flex-shrink: 0;
+    }
+
+    .bond-info {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .bond-role {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink-mute);
+    }
+
+    .bond-name {
+      font-size: 15px;
+      font-weight: 800;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .bond-stat {
+      font-family: var(--font-num);
+      font-size: 13px;
+      font-weight: 800;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+    }
+
+    .bond-stat--ally { background: var(--club-bg); color: var(--club); }
+    .bond-stat--foe  { background: var(--heart-bg); color: var(--heart); }
+
+    /* 2. 三面骰互动卡 */
+    .dice-roll-btn {
+      width: 44px;
+      height: 44px;
+      border-radius: 14px;
+      background: var(--diamond-bg);
+      border: 2px solid var(--diamond);
+      box-shadow: 0 3px 0 rgba(201, 115, 22, 0.25);
+      color: var(--diamond);
+      font-family: var(--font-num);
+      font-size: 19px;
+      font-weight: 900;
+      display: grid;
+      place-items: center;
+      transition: transform 0.25s var(--ease-spring);
+    }
+
+    .dice-roll-btn:hover {
+      transform: scale(1.08) rotate(-6deg);
+    }
+
+    .dice-roll-btn.is-rolling {
+      animation: diceTumble 0.48s var(--ease-spring);
+    }
+
+    @keyframes diceTumble {
+      0%   { transform: scale(1) rotate(0deg); }
+      40%  { transform: scale(1.22) rotate(190deg); }
+      75%  { transform: scale(0.92) rotate(345deg); }
+      100% { transform: scale(1) rotate(360deg); }
+    }
+
+    .dice-bars {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+      align-items: end;
+      height: 118px;
+      padding-top: 8px;
+    }
+
+    .dice-col {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      height: 100%;
+      justify-content: flex-end;
+    }
+
+    .dice-pct {
+      font-family: var(--font-num);
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--ink-soft);
+    }
+
+    .dice-pillar {
+      width: 100%;
+      max-width: 48px;
+      height: 10px;
+      border-radius: 12px;
+      background: var(--diamond-bg);
+      border: 2px solid rgba(201, 115, 22, 0.35);
+      transition: height 0.9s var(--ease-spring), background 0.3s ease;
+    }
+
+    .is-visible .dice-pillar {
+      height: var(--h, 52px);
+    }
+
+    .dice-col.is-highlight .dice-pillar {
+      background: var(--diamond);
+      border-color: var(--diamond);
+    }
+
+    .dice-face {
+      font-family: var(--font-num);
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    .dice-whisper {
+      font-size: 13px;
+      color: var(--ink-soft);
+      text-align: center;
+      min-height: 20px;
+    }
+
+    /* 3. 高光三则 */
+    .record-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .record-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-tint);
+      border: 1.5px solid var(--line);
+    }
+
+    .record-label {
+      font-size: 13.5px;
+      color: var(--ink-soft);
+      font-weight: 600;
+    }
+
+    .record-val {
+      font-family: var(--font-num);
+      font-size: 17px;
+      font-weight: 800;
+      color: var(--ink);
+    }
+
+    /* ==========================================================================
+       Screen 5 · 封泥手账（可爱印章墙 + 盖章弹窗）
+       ========================================================================== */
+    .seal-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      margin-bottom: 26px;
+    }
+
+    .filter-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .filter-pill {
+      padding: 7px 15px;
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      border: 2px solid var(--line);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink-soft);
+      transition: transform 0.22s var(--ease-spring), background 0.25s ease, color 0.25s ease, border-color 0.25s ease;
+    }
+
+    .filter-pill:hover {
+      transform: translateY(-2px);
+    }
+
+    .filter-pill.is-active {
+      background: var(--ink);
+      border-color: var(--ink);
+      color: var(--surface);
+    }
+
+    .next-whisper {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 15px;
+      border-radius: var(--radius-pill);
+      background: var(--gold-bg);
+      font-size: 13px;
+      font-weight: 700;
+      color: #9e6500;
+    }
+
+    [data-theme="night"] .next-whisper {
+      color: #ffd978;
+    }
+
+    .seal-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 16px;
+    }
+
+    .seal-item {
+      padding: 20px 14px 16px;
+      border-radius: var(--radius-lg);
+      background: var(--surface);
+      border: 2px solid var(--line);
+      box-shadow: 0 5px 0 var(--shadow-flat);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 10px;
+      transition: transform 0.28s var(--ease-spring), border-color 0.25s ease, box-shadow 0.25s ease;
+    }
+
+    .seal-item:hover {
+      transform: translateY(-6px) rotate(-1.2deg);
+      border-color: var(--seal-color, var(--accent));
+    }
+
+    .seal-item.is-locked {
+      background: var(--surface-tint);
+      border-style: dashed;
+      box-shadow: none;
+      opacity: 0.72;
+    }
+
+    .seal-item.is-locked:hover {
+      opacity: 1;
+    }
+
+    .seal-stamp {
+      width: 60px;
+      height: 60px;
+      border-radius: 20px;
+      border: 2.5px solid var(--seal-color, var(--line));
+      background: var(--seal-bg, var(--bg-soft));
+      color: var(--seal-color, var(--ink-mute));
+      display: grid;
+      place-items: center;
+      font-size: 26px;
+      font-weight: 900;
+      box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.45);
+      transition: transform 0.3s var(--ease-spring);
+    }
+
+    .seal-item:hover .seal-stamp {
+      transform: scale(1.08) rotate(4deg);
+    }
+
+    .seal-name {
+      font-size: 14.5px;
+      font-weight: 800;
+      line-height: 1.25;
+    }
+
+    .seal-tier {
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink-mute);
+    }
+
+    /* 尾声柔语 */
+    .footer-note {
+      text-align: center;
+      padding: 40px 20px 64px;
+      font-size: 13px;
+      color: var(--ink-mute);
+    }
+
+    /* ==========================================================================
+       轻柔居中弹窗（印章详情 / 技能速览 / 改名体验）
+       ========================================================================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(34, 20, 28, 0.42);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.28s ease;
+    }
+
+    .modal-backdrop.is-open {
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .modal-box {
+      width: min(380px, 92vw);
+      padding: 28px 26px 24px;
+      border-radius: 28px;
+      background: var(--surface);
+      border: 3px solid var(--line-strong);
+      box-shadow: 0 10px 0 var(--shadow-flat), 0 24px 60px rgba(0, 0, 0, 0.25);
+      text-align: center;
+      transform: translateY(18px) scale(0.94);
+      transition: transform 0.38s var(--ease-spring);
+    }
+
+    .modal-backdrop.is-open .modal-box {
+      transform: translateY(0) scale(1);
+    }
+
+    .modal-stamp-hero {
+      width: 84px;
+      height: 84px;
+      margin: 0 auto 16px;
+      border-radius: 26px;
+      border: 3px solid var(--seal-color, var(--accent));
+      background: var(--seal-bg, var(--accent-bg));
+      color: var(--seal-color, var(--accent));
+      display: grid;
+      place-items: center;
+      font-size: 38px;
+      font-weight: 900;
+      animation: stampDrop 0.48s var(--ease-spring);
+    }
+
+    @keyframes stampDrop {
+      0%   { transform: scale(1.45) rotate(-14deg); opacity: 0.4; }
+      65%  { transform: scale(0.92) rotate(3deg); opacity: 1; }
+      100% { transform: scale(1) rotate(0deg); }
+    }
+
+    .modal-art-preview {
+      width: 180px;
+      height: 180px;
+      margin: 0 auto 16px;
+      border-radius: 22px;
+      border: 3px solid var(--line-strong);
+      object-fit: cover;
+      display: block;
+    }
+
+    .modal-title {
+      font-size: 22px;
+      font-weight: 800;
+      margin-bottom: 6px;
+    }
+
+    .modal-desc {
+      font-size: 14.5px;
+      color: var(--ink-soft);
+      line-height: 1.7;
+      margin-bottom: 18px;
+    }
+
+    .modal-meta {
+      display: inline-block;
+      padding: 5px 12px;
+      border-radius: var(--radius-pill);
+      background: var(--bg-soft);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-soft);
+      margin-bottom: 20px;
+    }
+
+    .modal-input {
+      width: 100%;
+      height: 46px;
+      padding: 0 16px;
+      border-radius: 16px;
+      border: 2px solid var(--line);
+      background: var(--surface-tint);
+      color: var(--ink);
+      font: inherit;
+      font-size: 16px;
+      font-weight: 700;
+      text-align: center;
+      margin-bottom: 18px;
+    }
+
+    .modal-input:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      z-index: 70;
+      padding: 10px 20px;
+      border-radius: var(--radius-pill);
+      background: var(--ink);
+      color: var(--surface);
+      font-size: 13.5px;
+      font-weight: 700;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.25s ease, transform 0.35s var(--ease-spring);
+    }
+
+    .toast.is-show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* ==========================================================================
+       响应式 + 尊重系统减少动效偏好
+       ========================================================================== */
+    @media (max-width: 860px) {
+      .hero-grid { grid-template-columns: 1fr; text-align: center; }
+      .hero-identity { flex-direction: column; }
+      .hero-name-row, .hero-cta-row { justify-content: center; }
+      .hero-quote { margin-left: auto; margin-right: auto; }
+      .mastery-grid, .quirks-grid { grid-template-columns: 1fr; }
+      .chapter-rail { display: none; }
+      .bead-row { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- 多层视差温柔背景 -->
+  <div class="parallax-sky" aria-hidden="true">
+    <div class="sky-blob sky-blob--a" data-parallax="0.12"></div>
+    <div class="sky-blob sky-blob--b" data-parallax="-0.08"></div>
+    <div class="sky-blob sky-blob--c" data-parallax="0.06"></div>
+
+    <svg class="sky-float" data-parallax="0.16" style="top: 13%; left: 6%; width: 150px;" viewBox="0 0 180 76">
+      <path class="sky-cloud" d="M36 66h112a22 22 0 0 0 4-43.6A32 32 0 0 0 92 14a28 28 0 0 0-50 14A20 20 0 0 0 36 66Z" />
+    </svg>
+    <svg class="sky-float" data-parallax="0.22" style="top: 32%; right: 7%; width: 130px;" viewBox="0 0 180 76">
+      <path class="sky-cloud" d="M36 66h112a22 22 0 0 0 4-43.6A32 32 0 0 0 92 14a28 28 0 0 0-50 14A20 20 0 0 0 36 66Z" />
+    </svg>
+    <svg class="sky-float" data-parallax="0.14" style="top: 68%; left: 10%; width: 120px;" viewBox="0 0 180 76">
+      <path class="sky-cloud" d="M36 66h112a22 22 0 0 0 4-43.6A32 32 0 0 0 92 14a28 28 0 0 0-50 14A20 20 0 0 0 36 66Z" />
+    </svg>
+
+    <span class="sky-float sky-charm" data-parallax="0.28" style="top: 22%; left: 16%;">♠</span>
+    <span class="sky-float sky-charm" data-parallax="0.20" style="top: 48%; right: 14%;">♥</span>
+    <span class="sky-float sky-charm" data-parallax="0.30" style="top: 74%; right: 18%;">♦</span>
+    <span class="sky-float sky-charm" data-parallax="0.18" style="top: 88%; left: 22%;">♣</span>
+  </div>
+
+  <!-- 悬浮顶栏 -->
+  <header class="topbar" id="topbar">
+    <a class="brand-link" href="#sec-hero">
+      <span class="brand-dot" aria-hidden="true">✦</span>
+      <span>诸神降临 · 玩家手账</span>
+    </a>
+    <div class="topbar-actions">
+      <button class="pill-btn" type="button" id="theme-toggle" aria-label="切换晨光或暮夜主题">☀ 晨光</button>
+      <button class="pill-btn" type="button" id="share-btn">分享名片</button>
+    </div>
+  </header>
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+
+  <!-- 右侧章节指示点 -->
+  <nav class="chapter-rail" aria-label="页面章节">
+    <a class="chapter-dot is-active" href="#sec-hero" data-section="sec-hero" data-label="名片"></a>
+    <a class="chapter-dot" href="#sec-mastery" data-section="sec-mastery" data-label="本命技能"></a>
+    <a class="chapter-dot" href="#sec-wave" data-section="sec-wave" data-label="近期手感"></a>
+    <a class="chapter-dot" href="#sec-quirks" data-section="sec-quirks" data-label="牌桌小记"></a>
+    <a class="chapter-dot" href="#sec-seals" data-section="sec-seals" data-label="封泥手账"></a>
+  </nav>
+
+  <main>
+    <!-- ==================== Screen 1: 温柔初见 Hero ==================== -->
+    <section class="story-section" id="sec-hero">
+      <div class="hero-grid">
+        <div class="reveal" style="--d: 40ms;">
+          <div class="hero-identity">
+            <div class="hero-avatar-wrap">
+              <div class="hero-avatar-ring" aria-hidden="true"></div>
+              <div class="hero-avatar" id="hero-avatar" style="background-image: url('../../apps/web/public/art/skills/steadfast.jpg');"></div>
+            </div>
+            <div>
+              <div class="hero-name-row">
+                <h1 class="hero-name" id="player-name">凛 · Rin</h1>
+                <span class="title-chip">✦ 常胜稳健派</span>
+              </div>
+              <p class="hero-bio">入盘于 2026-07-29 · 已陪伴牌桌 128 天</p>
+            </div>
+          </div>
+
+          <p class="hero-quote">
+            不疾不徐地把每一张手牌理顺，偏爱在恰当的回合轻轻反手一击。
+          </p>
+
+          <div class="hero-metrics">
+            <div class="metric-pill">
+              <div class="metric-val"><span data-count="62.8" data-dec="1">0</span><small>%</small></div>
+              <div class="metric-label">生涯胜率</div>
+            </div>
+            <div class="metric-pill">
+              <div class="metric-val"><span data-count="86" data-dec="0">0</span><small>场</small></div>
+              <div class="metric-label">真人对局</div>
+            </div>
+            <div class="metric-pill">
+              <div class="metric-val"><span data-count="5" data-dec="0">0</span><small>连胜</small></div>
+              <div class="metric-label">最佳手气</div>
+            </div>
+          </div>
+
+          <div class="hero-cta-row">
+            <button class="pill-btn pill-btn--primary" type="button" id="edit-name-btn">✎ 更改昵称</button>
+            <a class="pill-btn" href="#sec-mastery" style="text-decoration:none;">查看本命技能 ↓</a>
+          </div>
+        </div>
+
+        <!-- 右侧：互动 3D 视差本命卡 -->
+        <div class="showcase-stage reveal" style="--d: 160ms;">
+          <div class="showcase-halo" aria-hidden="true"></div>
+
+          <div class="feature-card" id="feature-card" role="button" tabindex="0" aria-label="点击切换展示的本命技能">
+            <div class="feature-art-box">
+              <img class="feature-art-img" id="feature-img" src="../../apps/web/public/art/skills/steadfast.jpg" alt="恒心原画" />
+              <div class="feature-sheen" id="feature-sheen"></div>
+              <span class="suit-shield" id="feature-shield">♠1</span>
+            </div>
+            <div class="feature-foot">
+              <div>
+                <div class="feature-name" id="feature-name">恒心</div>
+                <div class="feature-tag" id="feature-tag">弃 1 摸 1 · 最常亮出</div>
+              </div>
+              <span class="feature-wr" id="feature-wr">71.4% 胜</span>
+            </div>
+          </div>
+
+          <div class="switcher-dots" role="tablist" aria-label="切换花色本命卡">
+            <button class="suit-dot is-active" type="button" data-pick="0">♠ 恒心</button>
+            <button class="suit-dot" type="button" data-pick="1">♥ 恩惠</button>
+            <button class="suit-dot" type="button" data-pick="2">♦ 血棘</button>
+            <button class="suit-dot" type="button" data-pick="3">♣ 明暗</button>
+          </div>
+        </div>
+      </div>
+
+      <a class="scroll-hint" href="#sec-mastery">向下翻阅牌桌手记 ↓</a>
+    </section>
+
+    <!-- ==================== Screen 2: 本命技能与图鉴进度 ==================== -->
+    <section class="story-section" id="sec-mastery">
+      <div class="section-head reveal">
+        <span class="eyebrow">♠ 本命神职</span>
+        <h2 class="section-title">最趁手的三张牌</h2>
+        <p class="section-sub">打满 8 局以上才会登上这里，点击任意卡片可轻轻翻看它的风格小注。</p>
+      </div>
+
+      <div class="mastery-grid">
+        <button class="soft-card mastery-card reveal" style="--d: 60ms; --card-accent: var(--spade);" type="button" data-inspect-card="0">
+          <div class="mastery-thumb">
+            <img src="../../apps/web/public/art/skills/steadfast.jpg" alt="恒心" />
+            <span class="mastery-rank">♠1</span>
+          </div>
+          <div class="mastery-top">
+            <span class="mastery-title">恒心</span>
+            <span class="mastery-games">28 场</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="--pct: 71.4%;"></div></div>
+          <div class="mastery-meta"><span>弃 1 摸 1</span><b>71.4% 胜</b></div>
+        </button>
+
+        <button class="soft-card mastery-card reveal" style="--d: 140ms; --card-accent: var(--heart);" type="button" data-inspect-card="1">
+          <div class="mastery-thumb">
+            <img src="../../apps/web/public/art/skills/grace.jpg" alt="恩惠" />
+            <span class="mastery-rank">♥1</span>
+          </div>
+          <div class="mastery-top">
+            <span class="mastery-title">恩惠</span>
+            <span class="mastery-games">19 场</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="--pct: 68.4%;"></div></div>
+          <div class="mastery-meta"><span>受罚 -2</span><b>68.4% 胜</b></div>
+        </button>
+
+        <button class="soft-card mastery-card reveal" style="--d: 220ms; --card-accent: var(--diamond);" type="button" data-inspect-card="2">
+          <div class="mastery-thumb">
+            <img src="../../apps/web/public/art/skills/bloodthorn.jpg" alt="血棘" />
+            <span class="mastery-rank">♦2</span>
+          </div>
+          <div class="mastery-top">
+            <span class="mastery-title">血棘</span>
+            <span class="mastery-games">14 场</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="--pct: 57.1%;"></div></div>
+          <div class="mastery-meta"><span>惩罚封印</span><b>57.1% 胜</b></div>
+        </button>
+      </div>
+
+      <!-- 极简收集进度条 -->
+      <div class="soft-card collection-bar reveal" style="--d: 260ms;">
+        <div class="coll-left">
+          <div class="coll-head">
+            <span class="coll-title">✦ 图鉴足迹</span>
+            <span class="coll-num">已点亮 <b>24</b> / 60 枚技能</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill" style="--pct: 40%; --card-accent: var(--accent);"></div></div>
+        </div>
+        <div class="god-pips" aria-label="四神遇见进度：2 / 4">
+          <span class="god-label">遇见四神</span>
+          <span class="god-pip is-on" title="已遇见：古神 Ricin">※</span>
+          <span class="god-pip is-on" title="已遇见：时神 Fade">❂</span>
+          <span class="god-pip" title="尚未遇见：邪神 Omorph">✣</span>
+          <span class="god-pip" title="尚未遇见：主神 Tindra">⌘</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Screen 3: 近期手感柔波 ==================== -->
+    <section class="story-section" id="sec-wave">
+      <div class="section-head reveal">
+        <span class="eyebrow">♥ 近期状态</span>
+        <h2 class="section-title">最近十六场的手感起伏</h2>
+        <p class="section-sub">从左到右缓缓流淌；轻点任意一颗小珠，翻看那一局的小记忆。</p>
+      </div>
+
+      <div class="soft-card wave-card reveal" style="--d: 80ms;">
+        <div class="wave-top">
+          <div class="wave-stats">
+            <span class="mini-chip mini-chip--win">近 16 场 · 11 胜 4 负 1 平</span>
+            <span class="mini-chip mini-chip--gold">当前 3 连胜</span>
+          </div>
+          <div class="wave-inspector" id="wave-inspector" aria-live="polite">
+            <span class="wave-badge wave-badge--W">胜</span>
+            <span><b>♠1 恒心</b> · 13 回合 · 打完收工</span>
+          </div>
+        </div>
+
+        <div class="wave-svg-wrap">
+          <svg class="wave-svg" id="wave-svg" viewBox="0 0 640 160" role="img" aria-label="近 16 场滚动胜率曲线">
+            <defs>
+              <linearGradient id="waveGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="var(--accent-hi)" stop-opacity="0.34" />
+                <stop offset="100%" stop-color="var(--accent-hi)" stop-opacity="0" />
+              </linearGradient>
+            </defs>
+            <line class="wave-baseline" x1="0" y1="80" x2="640" y2="80" />
+            <path class="wave-area" id="wave-area" fill="url(#waveGrad)" />
+            <path class="wave-path" id="wave-path" />
+            <g id="wave-dots"></g>
+          </svg>
+        </div>
+
+        <div class="bead-row" id="bead-row" role="list" aria-label="近 16 场结果"></div>
+      </div>
+    </section>
+
+    <!-- ==================== Screen 4: 牌桌小记（轻交互三卡） ==================== -->
+    <section class="story-section" id="sec-quirks">
+      <div class="section-head reveal">
+        <span class="eyebrow">♦ 牌桌小记</span>
+        <h2 class="section-title">数字之外的小故事</h2>
+        <p class="section-sub">只挑最有趣的几个瞬间记下来——别忘了点一点中间那颗三面骰。</p>
+      </div>
+
+      <div class="quirks-grid">
+        <!-- 卡片 1：盟友与宿敌 -->
+        <div class="soft-card quirk-card reveal" style="--d: 40ms;">
+          <div class="quirk-head">
+            <h3 class="quirk-title">羁绊与宿敌</h3>
+            <span class="quirk-tag">常碰面的人</span>
+          </div>
+          <div class="bond-list">
+            <div class="bond-row">
+              <div class="bond-avatar" style="background-image: url('../../apps/web/public/art/skills/grace.jpg');"></div>
+              <div class="bond-info">
+                <div class="bond-role">最默契盟友</div>
+                <div class="bond-name">阿柴</div>
+              </div>
+              <span class="bond-stat bond-stat--ally">78% 胜</span>
+            </div>
+            <div class="bond-row">
+              <div class="bond-avatar" style="background-image: url('../../apps/web/public/art/skills/assault.jpg');"></div>
+              <div class="bond-info">
+                <div class="bond-role">头号宿敌</div>
+                <div class="bond-name">老白</div>
+              </div>
+              <span class="bond-stat bond-stat--foe">交手 14 场</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 卡片 2：三面骰互动 -->
+        <div class="soft-card quirk-card reveal" style="--d: 120ms;">
+          <div class="quirk-head">
+            <div>
+              <h3 class="quirk-title">三面骰手气</h3>
+              <span class="quirk-tag">共掷 114 次</span>
+            </div>
+            <button class="dice-roll-btn" id="dice-btn" type="button" title="试手气：点击掷一颗三面骰">2</button>
+          </div>
+
+          <div class="dice-bars" id="dice-bars">
+            <div class="dice-col" data-face="0">
+              <span class="dice-pct">28%</span>
+              <div class="dice-pillar" style="--h: 48px;"></div>
+              <span class="dice-face">0 点</span>
+            </div>
+            <div class="dice-col" data-face="1">
+              <span class="dice-pct">33%</span>
+              <div class="dice-pillar" style="--h: 62px;"></div>
+              <span class="dice-face">1 点</span>
+            </div>
+            <div class="dice-col is-highlight" data-face="2">
+              <span class="dice-pct">39%</span>
+              <div class="dice-pillar" style="--h: 82px;"></div>
+              <span class="dice-face">2 点</span>
+            </div>
+          </div>
+
+          <p class="dice-whisper" id="dice-whisper">点右上角的红骰，测测此刻手气 ✦</p>
+        </div>
+
+        <!-- 卡片 3：高光三则 -->
+        <div class="soft-card quirk-card reveal" style="--d: 200ms;">
+          <div class="quirk-head">
+            <h3 class="quirk-title">高光瞬间</h3>
+            <span class="quirk-tag">个人最佳</span>
+          </div>
+          <div class="record-list">
+            <div class="record-row">
+              <span class="record-label">最快收官</span>
+              <span class="record-val">9 回合</span>
+            </div>
+            <div class="record-row">
+              <span class="record-label">单回合最多出牌</span>
+              <span class="record-val">6 张</span>
+            </div>
+            <div class="record-row">
+              <span class="record-label">单次反手弹罚</span>
+              <span class="record-val">+12 张</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== Screen 5: 封泥手账 ==================== -->
+    <section class="story-section" id="sec-seals">
+      <div class="section-head reveal">
+        <span class="eyebrow">♣ 封泥手账</span>
+        <h2 class="section-title">已经盖下的 11 枚印章</h2>
+        <p class="section-sub">不急着全集齐，打得开心时它们会自己落进手账里。轻点任意一枚可近距离细看。</p>
+      </div>
+
+      <div class="seal-toolbar reveal" style="--d: 60ms;">
+        <div class="filter-pills" role="tablist" aria-label="按品级筛选封泥">
+          <button class="filter-pill is-active" type="button" data-tier="all">全部 (12)</button>
+          <button class="filter-pill" type="button" data-tier="凡">凡</button>
+          <button class="filter-pill" type="button" data-tier="玄">玄</button>
+          <button class="filter-pill" type="button" data-tier="天">天</button>
+          <button class="filter-pill" type="button" data-tier="神">神</button>
+        </div>
+        <span class="next-whisper">✦ 离「抓漏喊猎人」还差 3 次</span>
+      </div>
+
+      <div class="seal-grid reveal" id="seal-grid" style="--d: 120ms;"></div>
+    </section>
+  </main>
+
+  <footer class="footer-note">
+    ROFT-DLC · 诸神降临 4.1 温柔扁平卡通 Profile 概念样稿（Pure HTML）
+  </footer>
+
+  <!-- 温柔居中弹窗 -->
+  <div class="modal-backdrop" id="modal" role="dialog" aria-modal="true" aria-hidden="true">
+    <div class="modal-box" id="modal-box"></div>
+  </div>
+
+  <!-- 轻提示气泡 -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    /* ==========================================================================
+       真实领域数据（对齐 ROFT-DLC @roft/stats & @roft/design-tokens）
+       ========================================================================== */
+    const FEATURE_SKILLS = [
+      {
+        id: "spade-1",
+        suit: "spade",
+        shield: "♠1",
+        name: "恒心",
+        tag: "弃 1 摸 1 · 最常亮出",
+        wr: "71.4% 胜",
+        games: 28,
+        img: "../../apps/web/public/art/skills/steadfast.jpg",
+        note: "回合开始弃 1 摸 1，手牌数不变，专治卡手局。你在 28 场里保持着 71.4% 的稳健胜率。",
+        accent: "var(--spade)",
+        accentHi: "var(--spade-hi)",
+        accentBg: "var(--spade-bg)",
+      },
+      {
+        id: "heart-1",
+        suit: "heart",
+        shield: "♥1",
+        name: "恩惠",
+        tag: "受罚 -2 · 温柔护盾",
+        wr: "68.4% 胜",
+        games: 19,
+        img: "../../apps/web/public/art/skills/grace.jpg",
+        note: "因惩罚或他人技能摸牌时少摸 2 张（至少 1 张），面对叠链总能从容接下。",
+        accent: "var(--heart)",
+        accentHi: "var(--heart-hi)",
+        accentBg: "var(--heart-bg)",
+      },
+      {
+        id: "diamond-2",
+        suit: "diamond",
+        shield: "♦2",
+        name: "血棘",
+        tag: "惩罚封印 · 精准反制",
+        wr: "57.1% 胜",
+        games: 14,
+        img: "../../apps/web/public/art/skills/bloodthorn.jpg",
+        note: "由你发起的惩罚会封住对方技能，回合开始还能掷骰放血，压制力拉满。",
+        accent: "var(--diamond)",
+        accentHi: "var(--diamond-hi)",
+        accentBg: "var(--diamond-bg)",
+      },
+      {
+        id: "club-2",
+        suit: "club",
+        shield: "♣2",
+        name: "明暗",
+        tag: "扣置换牌 · 翠绿样卡",
+        wr: "64.0% 胜",
+        games: 11,
+        img: "../../apps/web/public/art/skills/duality.jpg",
+        note: "梅花翡翠绿新原画展示：摸手牌倍数量并扣置，每回合从容置换关键手牌。",
+        accent: "var(--club)",
+        accentHi: "var(--club-hi)",
+        accentBg: "var(--club-bg)",
+      },
+    ];
+
+    const RECENT_MATCHES = [
+      { r: "W", skill: "♠1 恒心", turns: 15, note: "打完收工" },
+      { r: "L", skill: "♦2 血棘", turns: 22, note: "收场还剩 3 张" },
+      { r: "W", skill: "♥1 恩惠", turns: 14, note: "打完收工" },
+      { r: "W", skill: "♠1 恒心", turns: 11, note: "速通收官" },
+      { r: "L", skill: "♥3 精英", turns: 19, note: "收场还剩 2 张" },
+      { r: "W", skill: "♦1 强袭", turns: 16, note: "掷出 2 点翻盘" },
+      { r: "D", skill: "♥1 恩惠", turns: 31, note: "牌堆耗尽平局" },
+      { r: "W", skill: "♠1 恒心", turns: 12, note: "打完收工" },
+      { r: "W", skill: "♥1 恩惠", turns: 17, note: "接下 +8 丝血翻盘" },
+      { r: "L", skill: "♦2 血棘", turns: 20, note: "收场还剩 4 张" },
+      { r: "W", skill: "♠1 恒心", turns: 9,  note: "生涯最快收官" },
+      { r: "W", skill: "♥3 精英", turns: 14, note: "打完收工" },
+      { r: "L", skill: "♦1 强袭", turns: 18, note: "收场还剩 1 张" },
+      { r: "W", skill: "♥1 恩惠", turns: 15, note: "打完收工" },
+      { r: "W", skill: "♦2 血棘", turns: 16, note: "封印对手取胜" },
+      { r: "W", skill: "♠1 恒心", turns: 13, note: "三连胜收官" },
+    ];
+
+    const TIER_STYLES = {
+      凡: { color: "var(--club)",    bg: "var(--club-bg)" },
+      玄: { color: "var(--spade)",   bg: "var(--spade-bg)" },
+      天: { color: "var(--heart)",   bg: "var(--heart-bg)" },
+      神: { color: "var(--diamond)", bg: "var(--diamond-bg)" },
+    };
+
+    const SEALS = [
+      { mark: "初", name: "初登盘",     tier: "凡", owned: true,  rate: "96%", descr: "打完你的第一局，正式落座牌桌。" },
+      { mark: "唤", name: "开口",       tier: "凡", owned: true,  rate: "91%", descr: "第一次喊出 UNO，提醒全桌最后一张。" },
+      { mark: "露", name: "亮相",       tier: "凡", owned: true,  rate: "88%", descr: "第一次亮出自己的专属技能。" },
+      { mark: "叁", name: "三连",       tier: "玄", owned: true,  rate: "42%", descr: "一鼓作气连胜 3 局。" },
+      { mark: "骰", name: "骰徒",       tier: "玄", owned: true,  rate: "36%", descr: "累计掷出三面骰 100 次。" },
+      { mark: "盟", name: "合纵连横",   tier: "玄", owned: true,  rate: "29%", descr: "与牌友默契达成结盟 10 次。" },
+      { mark: "捕", name: "抓漏喊猎人", tier: "玄", owned: false, rate: "24%", descr: "抓到别人漏喊 UNO 25 次（当前 22 / 25）。" },
+      { mark: "反", name: "反手",       tier: "天", owned: true,  rate: "16%", descr: "把总量 12 张以上的惩罚链整条转给别人。" },
+      { mark: "速", name: "速通",       tier: "天", owned: true,  rate: "19%", descr: "在 12 回合之内干净利落取胜。" },
+      { mark: "气", name: "一口气",     tier: "天", owned: true,  rate: "14%", descr: "单回合内一口气打出 6 张以上的牌。" },
+      { mark: "逆", name: "逆流",       tier: "神", owned: true,  rate: "6%",  descr: "在被封印过的一局里依然逆转取胜。" },
+      { mark: "净", name: "零封之局",   tier: "神", owned: false, rate: "2%",  descr: "一局内没摸过一张牌、也没吃过惩罚并取胜。" },
+    ];
+
+    /* ==========================================================================
+       1. 多层滚动视差 + 顶部进度条 + 章节高亮（60fps rAF 节流）
+       ========================================================================== */
+    const parallaxNodes = [...document.querySelectorAll("[data-parallax]")];
+    const progressEl = document.getElementById("scroll-progress");
+    const topbarEl = document.getElementById("topbar");
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    let pointerX = 0;
+    let pointerY = 0;
+    let rafId = 0;
+
+    function updateParallax() {
+      rafId = 0;
+      const y = window.scrollY;
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      progressEl.style.transform = `scaleX(${Math.min(1, y / maxScroll).toFixed(4)})`;
+      topbarEl.classList.toggle("is-scrolled", y > 14);
+
+      if (reducedMotion) return;
+      for (const node of parallaxNodes) {
+        const speed = Number(node.dataset.parallax || 0);
+        const py = -(y * speed * 0.45);
+        const mx = pointerX * speed * 42;
+        const my = pointerY * speed * 32;
+        node.style.transform = `translate3d(${mx.toFixed(1)}px, ${(py + my).toFixed(1)}px, 0)`;
+      }
+    }
+
+    function scheduleParallax() {
+      if (!rafId) rafId = requestAnimationFrame(updateParallax);
+    }
+
+    window.addEventListener("scroll", scheduleParallax, { passive: true });
+    window.addEventListener("pointermove", (e) => {
+      pointerX = (e.clientX / window.innerWidth) - 0.5;
+      pointerY = (e.clientY / window.innerHeight) - 0.5;
+      scheduleParallax();
+    }, { passive: true });
+    updateParallax();
+
+    /* ==========================================================================
+       2. 滚动弹簧入场 + 数字柔和跳动 + 章节导航点同步
+       ========================================================================== */
+    const revealObs = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add("is-visible");
+        entry.target.querySelectorAll("[data-count]").forEach(animateCount);
+        revealObs.unobserve(entry.target);
+      }
+    }, { threshold: 0.16 });
+
+    document.querySelectorAll(".reveal").forEach((el) => revealObs.observe(el));
+
+    function animateCount(el) {
+      if (el.dataset.done) return;
+      el.dataset.done = "1";
+      const target = Number(el.dataset.count);
+      const dec = Number(el.dataset.dec || 0);
+      if (reducedMotion) {
+        el.textContent = target.toFixed(dec);
+        return;
+      }
+      const start = performance.now();
+      const duration = 900;
+      function tick(now) {
+        const t = Math.min(1, (now - start) / duration);
+        const ease = 1 - Math.pow(1 - t, 3);
+        el.textContent = (target * ease).toFixed(dec);
+        if (t < 1) requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    }
+
+    const sectionDots = [...document.querySelectorAll(".chapter-dot")];
+    const secObs = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const id = entry.target.id;
+        sectionDots.forEach((d) => d.classList.toggle("is-active", d.dataset.section === id));
+      }
+    }, { threshold: 0.48 });
+
+    document.querySelectorAll(".story-section").forEach((s) => secObs.observe(s));
+
+    /* ==========================================================================
+       3. Hero 本命技能卡：3D 倾斜视差 + 光泽 + 花色氛围联动切换
+       ========================================================================== */
+    const featureCard = document.getElementById("feature-card");
+    const featureImg = document.getElementById("feature-img");
+    const featureShield = document.getElementById("feature-shield");
+    const featureName = document.getElementById("feature-name");
+    const featureTag = document.getElementById("feature-tag");
+    const featureWr = document.getElementById("feature-wr");
+    const heroAvatar = document.getElementById("hero-avatar");
+    const suitDots = [...document.querySelectorAll(".suit-dot")];
+    let activeSkillIdx = 0;
+
+    function selectFeatureSkill(idx) {
+      activeSkillIdx = idx % FEATURE_SKILLS.length;
+      const sk = FEATURE_SKILLS[activeSkillIdx];
+      document.documentElement.style.setProperty("--accent", sk.accent);
+      document.documentElement.style.setProperty("--accent-hi", sk.accentHi);
+      document.documentElement.style.setProperty("--accent-bg", sk.accentBg);
+
+      featureImg.src = sk.img;
+      featureImg.alt = `${sk.name}原画`;
+      featureShield.textContent = sk.shield;
+      featureName.textContent = sk.name;
+      featureTag.textContent = sk.tag;
+      featureWr.textContent = sk.wr;
+      heroAvatar.style.backgroundImage = `url('${sk.img}')`;
+
+      suitDots.forEach((d, i) => d.classList.toggle("is-active", i === activeSkillIdx));
+      featureCard.classList.remove("is-switching");
+      void featureCard.offsetWidth;
+      featureCard.classList.add("is-switching");
+    }
+
+    suitDots.forEach((btn) => {
+      btn.addEventListener("click", () => selectFeatureSkill(Number(btn.dataset.pick)));
+    });
+
+    featureCard.addEventListener("click", () => selectFeatureSkill(activeSkillIdx + 1));
+    featureCard.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        selectFeatureSkill(activeSkillIdx + 1);
+      }
+    });
+
+    if (!reducedMotion) {
+      featureCard.addEventListener("pointermove", (e) => {
+        const rect = featureCard.getBoundingClientRect();
+        const x = (e.clientX - rect.left) / rect.width;
+        const y = (e.clientY - rect.top) / rect.height;
+        const rx = (0.5 - y) * 14;
+        const ry = (x - 0.5) * 16;
+        featureCard.style.transform = `rotateX(${rx.toFixed(1)}deg) rotateY(${ry.toFixed(1)}deg) translateY(-4px)`;
+        featureCard.style.setProperty("--mx", `${(x * 100).toFixed(0)}%`);
+        featureCard.style.setProperty("--my", `${(y * 100).toFixed(0)}%`);
+      });
+
+      featureCard.addEventListener("pointerleave", () => {
+        featureCard.style.transform = "";
+      });
+    }
+
+    /* ==========================================================================
+       4. 近期 16 场柔波曲线 + 可点小圆珠
+       ========================================================================== */
+    const wavePath = document.getElementById("wave-path");
+    const waveArea = document.getElementById("wave-area");
+    const waveDotsG = document.getElementById("wave-dots");
+    const beadRow = document.getElementById("bead-row");
+    const inspector = document.getElementById("wave-inspector");
+
+    let winsAcc = 0;
+    const wavePoints = RECENT_MATCHES.map((m, i) => {
+      if (m.r === "W") winsAcc++;
+      const rate = winsAcc / (i + 1);
+      return {
+        x: (i / (RECENT_MATCHES.length - 1)) * 640,
+        y: 144 - rate * 124,
+        rate,
+        match: m,
+      };
+    });
+
+    // 平滑二次贝塞尔柔波
+    function smoothPath(pts) {
+      let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[i];
+        const p1 = pts[i + 1];
+        const mx = ((p0.x + p1.x) / 2).toFixed(1);
+        const my = ((p0.y + p1.y) / 2).toFixed(1);
+        d += ` Q ${p0.x.toFixed(1)} ${p0.y.toFixed(1)}, ${mx} ${my}`;
+      }
+      const last = pts[pts.length - 1];
+      d += ` T ${last.x.toFixed(1)} ${last.y.toFixed(1)}`;
+      return d;
+    }
+
+    const curveD = smoothPath(wavePoints);
+    wavePath.setAttribute("d", curveD);
+    waveArea.setAttribute("d", `${curveD} L 640 160 L 0 160 Z`);
+
+    const labelMap = { W: "胜", L: "负", D: "平" };
+    const dotNodes = [];
+    const beadNodes = [];
+
+    function focusMatch(idx) {
+      const m = RECENT_MATCHES[idx];
+      inspector.innerHTML = `<span class="wave-badge wave-badge--${m.r}">${labelMap[m.r]}</span><span><b>${m.skill}</b> · ${m.turns} 回合 · ${m.note}</span>`;
+      beadNodes.forEach((b, i) => b.classList.toggle("is-active", i === idx));
+      dotNodes.forEach((c, i) => {
+        c.setAttribute("r", i === idx ? "7.5" : "4.2");
+        c.setAttribute("stroke-width", i === idx ? "3" : "2");
+      });
+    }
+
+    wavePoints.forEach((pt, i) => {
+      const ns = "http://www.w3.org/2000/svg";
+      const c = document.createElementNS(ns, "circle");
+      c.setAttribute("cx", pt.x.toFixed(1));
+      c.setAttribute("cy", pt.y.toFixed(1));
+      c.setAttribute("r", i === wavePoints.length - 1 ? "7.5" : "4.2");
+      c.setAttribute("fill", pt.match.r === "W" ? "var(--win)" : pt.match.r === "L" ? "var(--loss)" : "var(--draw)");
+      c.setAttribute("stroke", "var(--surface)");
+      c.setAttribute("stroke-width", i === wavePoints.length - 1 ? "3" : "2");
+      c.classList.add("wave-dot");
+      c.addEventListener("mouseenter", () => focusMatch(i));
+      c.addEventListener("click", () => focusMatch(i));
+      waveDotsG.appendChild(c);
+      dotNodes.push(c);
+
+      const bead = document.createElement("button");
+      bead.type = "button";
+      bead.className = `bead bead--${pt.match.r}${i === wavePoints.length - 1 ? " is-active" : ""}`;
+      bead.textContent = labelMap[pt.match.r];
+      bead.title = `${pt.match.skill} · ${pt.match.turns} 回合`;
+      bead.addEventListener("mouseenter", () => focusMatch(i));
+      bead.addEventListener("click", () => focusMatch(i));
+      beadRow.appendChild(bead);
+      beadNodes.push(bead);
+    });
+
+    /* ==========================================================================
+       5. 互动三面骰小彩蛋（0 / 1 / 2）
+       ========================================================================== */
+    const diceBtn = document.getElementById("dice-btn");
+    const diceWhisper = document.getElementById("dice-whisper");
+    const diceCols = [...document.querySelectorAll("#dice-bars .dice-col")];
+    const diceQuotes = [
+      "掷出了 0 点 · 轻轻避开了一场风波 ☁",
+      "掷出了 1 点 · 稳稳当当刚刚好 ✦",
+      "掷出了 2 点 · 今天手气暖洋洋的！★",
+    ];
+
+    diceBtn.addEventListener("click", () => {
+      const rolled = Math.floor(Math.random() * 3);
+      diceBtn.classList.remove("is-rolling");
+      void diceBtn.offsetWidth;
+      diceBtn.classList.add("is-rolling");
+      diceBtn.textContent = String(rolled);
+      diceWhisper.textContent = diceQuotes[rolled];
+      diceCols.forEach((col) => col.classList.toggle("is-highlight", Number(col.dataset.face) === rolled));
+    });
+
+    /* ==========================================================================
+       6. 封泥手账筛选 + 盖章弹层 + 本命卡弹层 + 昵称编辑 + 主题切换
+       ========================================================================== */
+    const sealGrid = document.getElementById("seal-grid");
+    const filterPills = [...document.querySelectorAll(".filter-pill")];
+    const modal = document.getElementById("modal");
+    const modalBox = document.getElementById("modal-box");
+    const toast = document.getElementById("toast");
+
+    function showToast(msg) {
+      toast.textContent = msg;
+      toast.classList.add("is-show");
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => toast.classList.remove("is-show"), 2000);
+    }
+
+    function openModal(html) {
+      modalBox.innerHTML = html;
+      modal.classList.add("is-open");
+      modal.setAttribute("aria-hidden", "false");
+      modalBox.querySelector("[data-close]")?.addEventListener("click", closeModal);
+    }
+
+    function closeModal() {
+      modal.classList.remove("is-open");
+      modal.setAttribute("aria-hidden", "true");
+    }
+
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeModal();
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeModal();
+    });
+
+    function renderSeals(tier = "all") {
+      sealGrid.innerHTML = "";
+      const list = tier === "all" ? SEALS : SEALS.filter((s) => s.tier === tier);
+      list.forEach((s) => {
+        const st = TIER_STYLES[s.tier];
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `seal-item${s.owned ? "" : " is-locked"}`;
+        btn.style.setProperty("--seal-color", s.owned ? st.color : "var(--ink-mute)");
+        btn.style.setProperty("--seal-bg", s.owned ? st.bg : "var(--bg-soft)");
+        btn.innerHTML = `
+          <span class="seal-stamp">${s.mark}</span>
+          <span class="seal-name">${s.name}</span>
+          <span class="seal-tier">${s.tier}品 · ${s.owned ? "已落印" : "待解锁"}</span>
+        `;
+        btn.addEventListener("click", () => {
+          openModal(`
+            <div class="modal-stamp-hero" style="--seal-color:${s.owned ? st.color : "var(--ink-mute)"};--seal-bg:${s.owned ? st.bg : "var(--bg-soft)"};">${s.mark}</div>
+            <h3 class="modal-title">${s.name}</h3>
+            <p class="modal-desc">${s.descr}</p>
+            <span class="modal-meta">${s.tier}品封泥 · 全服 ${s.rate} 玩家拥有</span>
+            <div><button class="pill-btn pill-btn--primary" type="button" data-close>收起手账</button></div>
+          `);
+        });
+        sealGrid.appendChild(btn);
+      });
+    }
+
+    filterPills.forEach((pill) => {
+      pill.addEventListener("click", () => {
+        filterPills.forEach((p) => p.classList.toggle("is-active", p === pill));
+        renderSeals(pill.dataset.tier);
+      });
+    });
+    renderSeals("all");
+
+    // 本命卡片点击弹出温柔详卡
+    document.querySelectorAll("[data-inspect-card]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const sk = FEATURE_SKILLS[Number(btn.dataset.inspectCard)];
+        openModal(`
+          <img class="modal-art-preview" src="${sk.img}" alt="${sk.name}" />
+          <h3 class="modal-title">${sk.shield} ${sk.name}</h3>
+          <p class="modal-desc">${sk.note}</p>
+          <span class="modal-meta">出战 ${sk.games} 场 · ${sk.wr}</span>
+          <div><button class="pill-btn pill-btn--primary" type="button" data-close>知道了</button></div>
+        `);
+      });
+    });
+
+    // 改名轻体验
+    document.getElementById("edit-name-btn").addEventListener("click", () => {
+      const current = document.getElementById("player-name").textContent;
+      openModal(`
+        <h3 class="modal-title" style="margin-bottom:10px;">换一个新称呼</h3>
+        <p class="modal-desc" style="margin-bottom:14px;">牌桌和排行榜都会一起换上这个名字。</p>
+        <input class="modal-input" id="name-input" type="text" maxlength="16" value="${current}" />
+        <div style="display:flex;gap:10px;justify-content:center;">
+          <button class="pill-btn" type="button" data-close>先不改</button>
+          <button class="pill-btn pill-btn--primary" type="button" id="save-name-btn">保存称呼</button>
+        </div>
+      `);
+      const input = document.getElementById("name-input");
+      input.focus();
+      input.select();
+      document.getElementById("save-name-btn").addEventListener("click", () => {
+        const next = input.value.trim();
+        if (!next) return;
+        document.getElementById("player-name").textContent = next;
+        closeModal();
+        showToast("已换上新昵称 ✦");
+      });
+    });
+
+    // 分享名片
+    document.getElementById("share-btn").addEventListener("click", () => {
+      showToast("名片链接已复制，发给牌友看看吧 ✦");
+    });
+
+    // 晨光 / 暮夜主题切换
+    const themeToggle = document.getElementById("theme-toggle");
+    themeToggle.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "night" ? "day" : "night";
+      document.documentElement.dataset.theme = next;
+      themeToggle.textContent = next === "night" ? "☾ 暮夜" : "☀ 晨光";
+    });
+  </script>
+</body>
+</html>

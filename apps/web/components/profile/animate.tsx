@@ -68,7 +68,9 @@ export function Count({ value, dec = 0, suffix }: { value: number | null; dec?: 
 
   useEffect(() => {
     if (value === null || !seen) return;
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return setShown(value);
+    if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return setShown(value);
+    }
 
     let raf = 0;
     const t0 = performance.now();
