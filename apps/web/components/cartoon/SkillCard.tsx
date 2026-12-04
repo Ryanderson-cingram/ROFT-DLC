@@ -13,7 +13,7 @@ export interface SkillCardProps {
 /**
  * 诸神技能卡（1:1 复刻 Demo 羊皮纸质感 + 左上角大花色圆盾）：
  * - 扑克花色 ♠ ♥ ♦ ♣ 仅专属技能卡；
- * - 已有原画使用 Demo 同款裁剪焦点，其余技能使用花色渐变与卡通纹章兜底。
+ * - 已有纯原画直接居中 cover 铺满，其余技能使用花色渐变与卡通纹章兜底。
  */
 export function SkillCard({ skillId, detailed = false, className = "" }: SkillCardProps) {
   const skill = skillById(skillId);

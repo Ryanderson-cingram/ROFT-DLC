@@ -7,6 +7,7 @@ import {
   ENV_HORIZON_SVG_URI,
   LAYOUT,
   SKILL_VISUALS,
+  skillArtBackgroundStyle,
   skillVisualOf,
 } from "../src/index.ts";
 
@@ -20,6 +21,22 @@ describe("@roft/design-tokens", () => {
       expect(vis.bgFrom.startsWith("#")).toBe(true);
       expect(vis.bgTo.startsWith("#")).toBe(true);
     }
+  });
+
+  it("纯原画背景直接居中 cover 铺满，无实体卡裁切坐标", () => {
+    expect(skillArtBackgroundStyle("spade-1", "card")).toEqual({
+      backgroundImage: 'url("/art/skills/steadfast.jpg")',
+      backgroundPosition: "center",
+      backgroundSize: "cover",
+      backgroundRepeat: "no-repeat",
+    });
+    expect(skillArtBackgroundStyle("club-3", "avatar")).toEqual({
+      backgroundImage: 'url("/art/skills/duality.jpg")',
+      backgroundPosition: "center",
+      backgroundSize: "cover",
+      backgroundRepeat: "no-repeat",
+    });
+    expect(skillArtBackgroundStyle("spade-5", "card")).toBeNull();
   });
 
   it("静态环境与方向光环 SVG Data URI 合法且可用于双端 Image/CSS", () => {

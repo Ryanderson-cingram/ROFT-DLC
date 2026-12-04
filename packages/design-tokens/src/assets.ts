@@ -36,12 +36,6 @@ export const ARENA_ORBIT_SVG_URI = toSvgDataUri(`
 </svg>
 `);
 
-export interface ArtCrop {
-  x: string;
-  y: string;
-  size: string;
-}
-
 export interface SkillVisual {
   id: string;
   suit: SuitKey;
@@ -49,12 +43,8 @@ export interface SkillVisual {
   rank: string;
   /** 极简短标签（对齐 Demo 风格，不铺大段说明）。 */
   tag: string;
-  /** 已有精绘原画文件名（Web: /art/skills/<file>，小程序拼 CDN 前缀）。 */
+  /** 已有 1:1 满幅纯原画文件名（Web: /art/skills/<file>，小程序拼 CDN 前缀）。 */
   artFile?: string;
-  /** 与 Demo 一致的原画卡面裁剪焦点。 */
-  artCrop?: ArtCrop;
-  /** 与 Demo 一致的圆形头像裁剪焦点。 */
-  avatarCrop?: ArtCrop;
   /** 无原画时的同风格卡通纹章兜底。 */
   emblem: string;
   bgFrom: string;
@@ -62,11 +52,8 @@ export interface SkillVisual {
   accent: string;
 }
 
-export const DEFAULT_ART_CROP: ArtCrop = { x: "50%", y: "18%", size: "136%" };
-export const DEFAULT_AVATAR_CROP: ArtCrop = { x: "50%", y: "22%", size: "220%" };
-
 /**
- * 引擎池全部 20 个可玩技能的视觉映射表（完全对齐 Demo 原画与裁剪参数）。
+ * 引擎池全部 20 个可玩技能的视觉映射表。
  */
 export const SKILL_VISUALS: Record<string, SkillVisual> = {
   "spade-1": {
@@ -75,8 +62,6 @@ export const SKILL_VISUALS: Record<string, SkillVisual> = {
     rank: "1",
     tag: "弃 1 摸 1",
     artFile: "steadfast.jpg",
-    artCrop: { x: "50%", y: "16%", size: "122%" },
-    avatarCrop: { x: "52%", y: "27%", size: "224%" },
     emblem: "⛨",
     bgFrom: "#304f87",
     bgTo: "#182348",
@@ -108,7 +93,6 @@ export const SKILL_VISUALS: Record<string, SkillVisual> = {
     rank: "8",
     tag: "摸 8 弃 8",
     artFile: "sage.jpg",
-    artCrop: { x: "50%", y: "17%", size: "136%" },
     emblem: "✦",
     bgFrom: "#3d3f96",
     bgTo: "#1a1847",
@@ -130,8 +114,6 @@ export const SKILL_VISUALS: Record<string, SkillVisual> = {
     rank: "1",
     tag: "受罚 -2",
     artFile: "grace.jpg",
-    artCrop: { x: "50%", y: "17%", size: "136%" },
-    avatarCrop: { x: "51%", y: "36%", size: "238%" },
     emblem: "✿",
     bgFrom: "#9e2d54",
     bgTo: "#46142c",
@@ -143,7 +125,6 @@ export const SKILL_VISUALS: Record<string, SkillVisual> = {
     rank: "3",
     tag: "点数 +1",
     artFile: "elite.jpg",
-    artCrop: { x: "50%", y: "17%", size: "136%" },
     emblem: "▲",
     bgFrom: "#b0324c",
     bgTo: "#4e1427",
@@ -205,8 +186,6 @@ export const SKILL_VISUALS: Record<string, SkillVisual> = {
     rank: "10",
     tag: "骰定受罚",
     artFile: "pursuit.jpg",
-    artCrop: { x: "50%", y: "20%", size: "123%" },
-    avatarCrop: { x: "66%", y: "35%", size: "230%" },
     emblem: "⚅",
     bgFrom: "#aa3056",
     bgTo: "#4c142a",
@@ -218,7 +197,6 @@ export const SKILL_VISUALS: Record<string, SkillVisual> = {
     rank: "1",
     tag: "掷骰倍率",
     artFile: "assault.jpg",
-    artCrop: { x: "50%", y: "17%", size: "136%" },
     emblem: "⚡",
     bgFrom: "#b85c1b",
     bgTo: "#4d210b",
@@ -230,8 +208,6 @@ export const SKILL_VISUALS: Record<string, SkillVisual> = {
     rank: "2",
     tag: "惩罚封印",
     artFile: "bloodthorn.jpg",
-    artCrop: { x: "50%", y: "17%", size: "136%" },
-    avatarCrop: { x: "71%", y: "26%", size: "248%" },
     emblem: "⛓",
     bgFrom: "#9e283b",
     bgTo: "#47101d",
@@ -273,7 +249,6 @@ export const SKILL_VISUALS: Record<string, SkillVisual> = {
     rank: "3",
     tag: "花盗换牌",
     artFile: "duality.jpg",
-    artCrop: { x: "50%", y: "20%", size: "123%" },
     emblem: "✦",
     bgFrom: "#1f785c",
     bgTo: "#0e362e",
@@ -315,20 +290,18 @@ export function skillArtUrl(skillId: string | null | undefined, basePath = "/art
   return `${prefix}/${vis.artFile}`;
 }
 
-/** 生成与 Demo 一致的 CSS 原画背景样式（用于卡面或圆形头像）。 */
+/** 生成 1:1 纯原画背景样式（直接居中 cover 铺满卡面或圆形头像，无需实体卡裁切）。 */
 export function skillArtBackgroundStyle(
   skillId: string | null | undefined,
-  mode: "card" | "avatar",
+  _mode: "card" | "avatar" = "card",
   basePath = "/art/skills",
 ): { backgroundImage: string; backgroundPosition: string; backgroundSize: string; backgroundRepeat: "no-repeat" } | null {
   const url = skillArtUrl(skillId, basePath);
   if (!url) return null;
-  const vis = skillVisualOf(skillId);
-  const crop = mode === "avatar" ? (vis.avatarCrop ?? DEFAULT_AVATAR_CROP) : (vis.artCrop ?? DEFAULT_ART_CROP);
   return {
     backgroundImage: `url("${url}")`,
-    backgroundPosition: `${crop.x} ${crop.y}`,
-    backgroundSize: `${crop.size} auto`,
+    backgroundPosition: "center",
+    backgroundSize: "cover",
     backgroundRepeat: "no-repeat",
   };
 }
