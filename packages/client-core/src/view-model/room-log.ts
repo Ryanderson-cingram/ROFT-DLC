@@ -53,10 +53,19 @@ export function humanizeEvent(e: ClientEvent, nameOf: NameOf): LogLine | null {
       return line(nameOf(seat), "结束回合");
     case "deckReshuffled":
       return line("牌桌", `洗回 ${p.count} 张进摸牌堆`, "system");
-    case "gameEnded":
-      return typeof p.winner === "number"
-        ? line(nameOf(p.winner), "打完最后一张，本局获胜", "system")
+    case "gameEnded": {
+      const winners = Array.isArray(p.winners)
+        ? (p.winners as unknown[]).filter((x): x is number => typeof x === "number")
+        : typeof p.winner === "number"
+          ? [p.winner]
+          : [];
+      if (winners.length > 1) {
+        return line(winners.map(nameOf).join(" & "), "共同获胜，本局胜利", "system");
+      }
+      return winners.length === 1
+        ? line(nameOf(winners[0]), "打完最后一张，本局获胜", "system")
         : line("牌桌", "牌堆用尽，本局平局", "system");
+    }
     case "punishWindowOpened":
       return line(nameOf(asList<number>(p.actors)[0]), `被惩罚指向（累计 ${p.total} 张）：叠或吃`, "punish");
     case "punishStackChosen":

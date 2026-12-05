@@ -137,12 +137,12 @@ Q&A：只能指定一名玩家的技能为**单体技能**。
 |---|---|---|
 | `once` | `once` / `once_per_player` / `per_player_count` / `unlimited` | 一次性 / 每名玩家限一次 / 玩家人数次 / 无限 |
 | `targeting` | `self` / `single` / `all_others` / `global` | 见 §4 |
-| `modifies` | `draw_count` / `draw_procedure` / `draw_obligation` / `punish_amount` / `card_value` / `color_rule` / `play_legality` / `play_count` / `turn_flow` / `dice` | 「改摸数、改惩罚、改颜色规则等标签」。`punish_amount` 改的是**喂给 L0 的那个数**（专精♥9 逐段免摸），不进 §7 的层级。`play_legality` 与 `play_count` 的分工见下方约定 |
+| `modifies` | `draw_count` / `draw_procedure` / `draw_obligation` / `punish_amount` / `card_value` / `color_rule` / `play_legality` / `play_count` / `turn_flow` / `dice` / `victory_rule` | 「改摸数、改惩罚、改颜色规则、改胜负判定等标签」。`punish_amount` 改的是**喂给 L0 的那个数**（专精♥9 逐段免摸），不进 §7 的层级；`victory_rule` 改写终局胜者集合（如合纵/连横结盟共同胜利）。`play_legality` 与 `play_count` 的分工见下方约定 |
 | `values` | 行内映射 `{ 键: 数字 }`，键取自：§7 的层名 `L0`–`L6`，或 `discard` / `draws` / `draws_partial` / `draws_combo` / `give` / `marks` / `marks_wild` / `dice` / `dice_plus4` / `card_value` / `max` | 数值槽 |
 | `procedure` | `draw_then_discard`（忍戒♠J：多摸再弃等量）/ `hand_over`（近卫♥6：交手牌给链首）。新增一支要先加到这里 | L6 后置程序的名字 |
 | `grants` | 行内数组，取自 [03 §4](./03-glossary.md) 的状态表：`五彩` / `心盲` / `恋战` / `领域` / `同命` / `封印` | 赋予的状态 |
 | `immune` | 同上那张表 | 免疫的状态 |
-| `behavior` | 白名单枚举（见 `SkillBehavior`：`card_value_boost` / `multi_play` / `waive_draw_obligation` / `dissent_bounce` / `dissent_gain` / `dissent_spend` / `specialty_color` / `damnation_roll` / `assault_dice` / `dice_takeover` / `seal_on_punish` / `bloodthorn_drain` / `soul_harvest` / `soul_skip` / `raid_interrupt` / `farstar_stack` / `steadfast_cycle` / `alliance_pair` / `alliance_swap` / `alliance_draw_offer` / `eight_gates_draw` / `turn_end_status_grant` / `steal_dice` / `steal_swap` / `final_card_relax` / `bard_sing` / `global_color_lock`） | 显式行为语义标识 |
+| `behavior` | 白名单枚举（见 `SkillBehavior`：`card_value_boost` / `multi_play` / `waive_draw_obligation` / `dissent_bounce` / `dissent_gain` / `dissent_spend` / `specialty_color` / `damnation_roll` / `assault_dice` / `dice_takeover` / `seal_on_punish` / `bloodthorn_drain` / `soul_harvest` / `soul_skip` / `raid_interrupt` / `farstar_stack` / `steadfast_cycle` / `alliance_pair` / `alliance_swap` / `alliance_co_win` / `alliance_draw_offer` / `eight_gates_draw` / `turn_end_status_grant` / `steal_dice` / `steal_swap` / `final_card_relax` / `bard_sing` / `global_color_lock`） | 显式行为语义标识 |
 | `mark` | 非空字符串，取自 [03 §5](./03-glossary.md) 的标记名（开放集合，如 `魂` / `盗` / `异`） | 获得或消耗的标记名 |
 | `mark_cap` | 行内映射 `{ 标记名: 上限 }`，键是 [03 §5](./03-glossary.md) 的标记名（中文，如 `{ 魂: 6 }`） | 标记上限 |
 | `priority` | 安全整数（如 `-10` / `0` / `10` / `50` / `100`）、命名分级（`low` = -10 / `normal` = 0 / `elevated` = 1 / `high` = 10 / `override` = 50 / `absolute` = 100）或兼容布尔值 `true`（= 1）/ `false`（= 0）；省略 = 0 | 冲突优先级 |

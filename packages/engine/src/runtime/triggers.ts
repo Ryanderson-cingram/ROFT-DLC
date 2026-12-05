@@ -621,7 +621,7 @@ export function executeTriggerFrame(
 
     if (res.finished) {
       if (res.finished.winner !== undefined) {
-        const finished = finishGame(baseState, curBoard, res.finished.winner, events);
+        const finished = finishGame(baseState, curBoard, res.finished.winner, events, data);
         return { done: true, state: finished.state, stack: [], events: finished.events };
       }
       return {

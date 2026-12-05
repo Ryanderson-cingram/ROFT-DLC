@@ -1,29 +1,30 @@
 import { DEFAULT_ENGINE_CONFIG, resolveConfig } from "../config.ts";
+import { canStackOnChain, nextSeat, reject, windowIdOf } from "../legal.ts";
+import { damnationDice, damnationModifierFromValues } from "../skills/damnation.ts";
+import { SKILL_DATA } from "../skills/data.ts";
+import { punishBase } from "../skills/specialty.ts";
+import { closeTopWindow, pushWindow, topWindow } from "../windows/helpers.ts";
 import { applySeal } from "./bloodthorn.ts";
 import { drawCards, drawEvents, giveTo } from "./draw.ts";
-import { canStackOnChain, markUsedOnce, nextSeat, pickFromHand, reject, windowIdOf } from "../legal.ts";
-import { damnationDice, damnationModifierFromValues, rollDamnation } from "../skills/damnation.ts";
-import { SKILL_DATA } from "../skills/data.ts";
 import {
-  acceptDiscardCount, DISSENT, dissentEffect, dissentMarksAvailable, isAccept, payDissent,
-} from "../skills/dissent.ts";
-import { liveDef } from "../skills/live.ts";
-import { paramsOfEffect } from "../skills/params.ts";
-import type { DrawModifier } from "../skills/primitives/draw-modifier.ts";
-import { spendMarks } from "../skills/primitives/marks.ts";
-import { punishBase } from "../skills/specialty.ts";
-import { canPayEffectCost } from "../queries/cost.ts";
-import { closeTopWindow, popWindow, pushWindow, topWindow } from "../windows/helpers.ts";
+  FARSTAR,
+  isFarstar,
+  PUNISH_RESPONSE_PLUGINS,
+  SOUL_SKIP,
+  soulSkipEffect,
+} from "./punish-plugins.ts";
 import type { EngineConfig } from "../config.ts";
 import type { ResolutionFrame } from "../runtime/types.ts";
 import type { SkillData } from "../skills/data.ts";
-import type { SkillEffect } from "../skills/types.ts";
+import type { DrawModifier } from "../skills/primitives/draw-modifier.ts";
 import type { Action, ApplyResult, Board, Card, Color, Ctx, EngineEvent, GameState, PunishChain } from "../types.ts";
+
+export { isFarstar, PUNISH_RESPONSE_PLUGINS, SOUL_SKIP, soulSkipEffect };
+export type { PunishFace, PunishResponsePlugin } from "./punish-plugins.ts";
 
 /** P1：惩罚 = 仅因 +2 / +4 的摸牌（默认基数来自 `DEFAULT_ENGINE_CONFIG.cards.punishDraw`）。 */
 export const PUNISH_DRAW = DEFAULT_ENGINE_CONFIG.cards.punishDraw;
-export type PunishFace = keyof typeof PUNISH_DRAW;
-export const punishFace = (c: Card): PunishFace | null =>
+export const punishFace = (c: Card): "+2" | "+4" | null =>
   c.face === "+2" || c.face === "+4" ? c.face : null;
 
 /** P4：顶为 +2 可接 +2 或 +4；P5：顶为 +4 只能接 +4。 */
@@ -35,7 +36,7 @@ export function canStack(card: Card, chain: PunishChain): boolean {
 export function extendChain(
   chain: PunishChain | undefined,
   seat: number,
-  face: PunishFace,
+  face: "+2" | "+4",
   color: Color | null,
   draw?: number,
   cfg: EngineConfig = DEFAULT_ENGINE_CONFIG,
@@ -72,7 +73,9 @@ export function openPunishWindow(state: GameState, board: Board, seat: number, c
     events: [{
       type: "punishWindowOpened",
       public: {
-        windowId: windowIdOf(withWindow), actors: [victim], total,
+        windowId: windowIdOf(withWindow),
+        actors: [victim],
+        total,
         deadline: topWindow(withWindow)!.deadline,
       },
     }],
@@ -83,42 +86,23 @@ export function openPunishWindow(state: GameState, board: Board, seat: number, c
 export function resumeAssault(
   state: GameState,
   board: Board,
-  spec: { seat: number; face: PunishFace },
+  spec: { seat: number; face: "+2" | "+4" },
   values: number[],
   ctx: Ctx,
 ): ApplyResult {
   const cfg = resolveConfig(state.config);
   const chain = extendChain(
-    board.punish, spec.seat, spec.face, board.activeColor, cfg.cards.punishDraw[spec.face] * values[0], cfg,
+    board.punish,
+    spec.seat,
+    spec.face,
+    board.activeColor,
+    cfg.cards.punishDraw[spec.face] * values[0],
+    cfg,
   );
   return openPunishWindow(state, { ...board, punish: chain }, spec.seat, ctx);
 }
 
-const CHOICES = ["stack", "accept"];
-export const SOUL_SKIP = "soul-skip";
-
-export function soulSkipEffect(b: Board, seat: number, data: SkillData = SKILL_DATA): SkillEffect | undefined {
-  const def = liveDef({ ...b, currentSeat: seat }, seat, data, { mode: "active" });
-  if (!def) return undefined;
-  return def.effects?.find(
-    (e) => e.behavior === "soul_skip" && canPayEffectCost(b, seat, def, e),
-  );
-}
-
-const FARSTAR = "farstar";
-
-function farstarEffect(b: Board, seat: number, data: SkillData): SkillEffect | undefined {
-  return liveDef(b, seat, data)?.effects?.find(isFarstar);
-}
-
-export const isFarstar = (e: SkillEffect) => e.behavior === "farstar_stack";
-
-const tailFace = (chain: PunishChain): PunishFace => chain.segments[chain.segments.length - 1].face;
-
-const isCost = (c: Card, b: Board, tail: PunishFace) =>
-  tail === "+2" ? (c.face === "skip" || c.face === "rev") && c.color === b.activeColor : c.face === "+2";
-
-/** 弃代价牌，视为自己也叠了一张进链，链传给下家。 */
+/** 兼容入口：直接调用远星插件结算弃牌视作叠牌。 */
 export function settleFarstar(
   state: GameState,
   seat: number,
@@ -126,93 +110,104 @@ export function settleFarstar(
   ctx: Ctx,
   data: SkillData = SKILL_DATA,
 ): ApplyResult {
-  const b = state.board!;
-  const chain = b.punish;
+  const board = state.board!;
+  const chain = board.punish;
   if (!chain) return reject(state, "no_punish");
-  const e = farstarEffect(b, seat, data);
-  if (!e) return reject(state, "skill_unavailable");
-  const face = tailFace(chain);
-  const p = paramsOfEffect(e);
-  const need = p.counts.discard ?? 0;
-  const picked = pickFromHand(b, seat, cardIds, need, need);
-  if (typeof picked === "string" || picked.some((c) => !isCost(c, b, face)))
-    return reject(state, "cost_unpayable");
-  const paid = picked;
-
-  const ids = new Set(cardIds);
-  const discarded: Board = {
-    ...b,
-    hands: b.hands.map((h, i) => (i === seat ? h.filter((c) => !ids.has(c.id)) : h)),
-    discardPile: [...b.discardPile, ...paid],
-    activeColor: paid[0].color,
-  };
-  const cfg = resolveConfig(state.config);
-  const r = drawCards(discarded, { kind: "skill", base: p.counts.draws ?? 0, seat, initiator: seat }, ctx.rng, [], cfg);
-  const board: Board = {
-    ...r.board,
-    hands: giveTo(r.board, seat, r.drawn),
-    punish: extendChain(chain, seat, face, paid[0].color, undefined, cfg),
-    drawnPlayable: null,
-  };
-  const opened = openPunishWindow(popWindow(state), board, seat, ctx);
-  return {
-    ...opened,
-    events: [
-      { type: "farstarUsed", public: { seat, discarded: paid, as: face, color: paid[0].color } },
-      ...drawEvents(seat, r.drawn, r.reshuffledOrder),
-      ...opened.events,
-    ],
-  };
+  const plugin = PUNISH_RESPONSE_PLUGINS.find((p) => p.behavior === "farstar_stack");
+  if (!plugin?.settle) return reject(state, "not_implemented");
+  return plugin.settle({
+    state,
+    board,
+    seat,
+    choice: FARSTAR,
+    cardIds,
+    chain,
+    ctx,
+    data,
+    extendChain,
+    openPunishWindow,
+  });
 }
 
-export function farstarActions(b: Board, seat: number, windowId: string, data: SkillData = SKILL_DATA): Action[] {
-  if (!b.punish || !farstarEffect(b, seat, data)) return [];
-  const face = tailFace(b.punish);
-  return b.hands[seat]
-    .filter((c) => isCost(c, b, face))
-    .map((c): Action => ({ type: "respond", seat, windowId, choice: FARSTAR, cardIds: [c.id] }));
-}
-
-export function dissentActions(b: Board, seat: number, windowId: string, data: SkillData = SKILL_DATA): Action[] {
-  const one: Action[] = dissentEffect(b, seat, data)
-    ? [{ type: "respond", seat, windowId, choice: DISSENT }]
-    : [];
-  const n = dissentMarksAvailable(b, seat, data);
-  return [
-    ...one,
-    ...Array.from({ length: n }, (_x, i): Action => ({
-      type: "respond", seat, windowId, choice: `accept:${i + 1}`,
-    })),
-  ];
-}
-
-export function punishStackActions(b: Board, seat: number, windowId: string, data: SkillData = SKILL_DATA): Action[] {
-  const choices = ["stack", "accept"].filter(
+/** 枚举 `punishStack` 窗口合法动作：基础（叠/吃）+ 全部已注册惩罚响应插件。 */
+export function punishStackActions(
+  b: Board,
+  seat: number,
+  windowId: string,
+  data: SkillData = SKILL_DATA,
+): Action[] {
+  const baseChoices = ["stack", "accept"].filter(
     (c) => c !== "stack" || (b.punish != null && b.hands[seat].some((card) => canStack(card, b.punish!))),
   );
-  if (soulSkipEffect(b, seat, data)) choices.push(SOUL_SKIP);
-  return [
-    ...choices.map((choice): Action => ({ type: "respond", seat, windowId, choice })),
-    ...farstarActions(b, seat, windowId, data),
-    ...dissentActions(b, seat, windowId, data),
-  ];
+  const base: Action[] = baseChoices.map((choice) => ({ type: "respond", seat, windowId, choice }));
+  if (!b.punish) return base;
+
+  const pluginActions: Action[] = [];
+  for (const plugin of PUNISH_RESPONSE_PLUGINS) {
+    pluginActions.push(...plugin.actions({ board: b, seat, windowId, chain: b.punish, data }));
+  }
+  return [...base, ...pluginActions];
 }
 
 export function settlePunishStack(
   state: GameState,
   action: { seat: number; choice: string; cardIds?: string[] },
   ctx: Ctx,
+  data: SkillData = SKILL_DATA,
 ): ApplyResult {
-  if (action.choice === FARSTAR) return settleFarstar(state, action.seat, action.cardIds ?? [], ctx);
-  const ok = CHOICES.includes(action.choice) || isAccept(action.choice) ||
-    action.choice === SOUL_SKIP || action.choice === DISSENT;
-  if (!ok) return reject(state, "bad_choice");
-  return settle(state, action.seat, action.choice, ctx);
+  const board = state.board!;
+  const chain = board.punish!;
+  const { seat, choice, cardIds = [] } = action;
+
+  if (choice === "stack") {
+    if (!board.hands[seat].some((c) => canStack(c, chain))) return reject(state, "cannot_stack");
+    return closeTopWindow(
+      state,
+      {
+        ...board,
+        currentSeat: seat,
+        activatedThisTurn: board.activatedThisTurn.map(() => false),
+        saidUno: board.saidUno.map((v, i) => v && board.hands[i].length === 1),
+        unoThisTurn: board.saidUno.map(() => false),
+        turn: (board.turn ?? 0) + 1,
+        drawnPlayable: null,
+      },
+      "play",
+      [{ type: "punishStackChosen", public: { seat } }],
+      [],
+      ctx,
+    );
+  }
+
+  // 1. 独立响应插件（影歌跳过 / 远星视作叠牌 / 异议弹回 等）
+  const standalonePlugin = PUNISH_RESPONSE_PLUGINS.find((p) => p.settle && p.matchesChoice?.(choice));
+  if (standalonePlugin?.settle) {
+    return standalonePlugin.settle({
+      state,
+      board,
+      seat,
+      choice,
+      cardIds,
+      chain,
+      ctx,
+      data,
+      extendChain,
+      openPunishWindow,
+    });
+  }
+
+  // 2. 吃下惩罚（含带参 accept 修饰插件，如 `accept:N`）
+  const isAcceptChoice =
+    choice === "accept" ||
+    PUNISH_RESPONSE_PLUGINS.some((p) => p.modifyAccept && p.matchesChoice?.(choice));
+  if (!isAcceptChoice) return reject(state, "bad_choice");
+
+  return settleAccept(state, seat, choice, ctx, data);
 }
 
 export function settlePunishTimeout(state: GameState, ctx: Ctx): ApplyResult {
   const w = topWindow(state)!;
-  return settle(state, w.actors[0], w.defaultChoice, ctx);
+  return settlePunishStack(state, { seat: w.actors[0], choice: w.defaultChoice }, ctx);
 }
 
 export const eatDice = (b: Board, seat: number, chain: PunishChain): number =>
@@ -268,75 +263,49 @@ export function resumeDamnation(
   return finishPunishAccept(board, spec.seat, spec.chain, mods, ctx, cfg);
 }
 
-function settle(state: GameState, seat: number, choice: string, ctx: Ctx): ApplyResult {
+function settleAccept(
+  state: GameState,
+  seat: number,
+  choice: string,
+  ctx: Ctx,
+  data: SkillData,
+): ApplyResult {
   const b = state.board!;
   const chain = b.punish!;
   const cfg = resolveConfig(state.config);
-  if (choice === SOUL_SKIP) {
-    const effect = soulSkipEffect(b, seat);
-    if (!effect) return reject(state, "suppressed");
-    const mark = effect.mark;
-    const paid = mark ? spendMarks(b, seat, mark, paramsOfEffect(effect).counts.marks ?? 0) : null;
-    if (!paid) return reject(state, "cost_unpayable");
-    const opened = openPunishWindow(popWindow(state), { ...paid, drawnPlayable: null }, seat, ctx);
-    return { ...opened, events: [{ type: "turnSkipped", public: { seat, reason: "soulSkip" } }, ...opened.events] };
-  }
-  if (choice === DISSENT) {
-    const effect = dissentEffect(b, seat);
-    if (!effect) return reject(state, "skill_unavailable");
-    const flipped: Board = {
-      ...markUsedOnce(b, seat, effect.key),
-      direction: (b.direction * -1) as 1 | -1,
-      drawnPlayable: null,
-    };
-    const opened = openPunishWindow(popWindow(state), flipped, seat, ctx);
-    return {
-      ...opened,
-      events: [
-        { type: "dissentUsed", public: { seat, direction: flipped.direction } },
-        { type: "turnSkipped", public: { seat, reason: "dissent" } },
-        ...opened.events,
-      ],
-    };
-  }
-  if (choice === "stack") {
-    if (!b.hands[seat].some((c) => canStack(c, chain))) return reject(state, "cannot_stack");
-    return closeTopWindow(
-      state,
-      {
-        ...b,
-        currentSeat: seat,
-        activatedThisTurn: b.activatedThisTurn.map(() => false),
-        saidUno: b.saidUno.map((v, i) => v && b.hands[i].length === 1),
-        unoThisTurn: b.saidUno.map(() => false),
-        turn: (b.turn ?? 0) + 1,
-        drawnPlayable: null,
-      },
-      "play",
-      [{ type: "punishStackChosen", public: { seat } }],
-      [],
-      ctx,
-    );
-  }
 
   const sealing = applySeal(b, chain.initiator, seat);
-  const dissent = payDissent(sealing.board, seat, acceptDiscardCount(choice));
-  if (!dissent) return reject(state, "cost_unpayable");
+  let curBoard = sealing.board;
+  const mods: DrawModifier[] = [];
   const prefixEvents: EngineEvent[] = [
     { type: "punishAccepted", public: { seat, total: chain.total, segments: chain.segments } },
     ...sealing.events,
-    ...dissent.events,
   ];
-  const diceCount = damnationDice(dissent.board, seat, chain);
-  if (diceCount > 0) {
-    // 06-Q74（2026-12-02 裁定 A）：伤逝掷骰走统一接管窗口，强袭②可重掷；
-    // 窗口挂起期间保留 board.punish，骰子定案后由 `resumeDamnation` 摸牌、清链并交回合。
-    const popped = popWindow(state);
-    const rolled = rollDamnation(popped, dissent.board, seat, diceCount, chain, ctx);
-    return { ...rolled, events: [...prefixEvents, ...rolled.events] };
+
+  for (const plugin of PUNISH_RESPONSE_PLUGINS) {
+    if (!plugin.modifyAccept) continue;
+    const applied = plugin.modifyAccept({ board: curBoard, seat, choice, chain, data });
+    if (!applied) return reject(state, "cost_unpayable");
+    curBoard = applied.board;
+    if (applied.mods.length) mods.push(...applied.mods);
+    if (applied.events.length) prefixEvents.push(...applied.events);
   }
 
-  const finished = finishPunishAccept(dissent.board, seat, chain, dissent.mods, ctx, cfg);
+  for (const plugin of PUNISH_RESPONSE_PLUGINS) {
+    if (!plugin.interceptAccept) continue;
+    const intercepted = plugin.interceptAccept({
+      state,
+      board: curBoard,
+      seat,
+      chain,
+      prefixEvents,
+      ctx,
+      data,
+    });
+    if (intercepted) return intercepted;
+  }
+
+  const finished = finishPunishAccept(curBoard, seat, chain, mods, ctx, cfg);
   return closeTopWindow(
     state,
     finished.board,

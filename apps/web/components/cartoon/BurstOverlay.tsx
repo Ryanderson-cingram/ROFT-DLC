@@ -6,14 +6,15 @@ import {
   buttonLabel,
   COLORS,
   diceCaption,
+  DICE_LAND_DELAY_MS,
   eatLabel,
   sayFor,
   wildColorLockFor,
+  type EventCue,
   type NameOf,
   type PendingInput,
 } from "@roft/client-core";
 import { UNO_COLORS } from "@roft/design-tokens";
-import { DICE_LAND_DELAY_MS } from "@roft/client-core";
 import { useAudio } from "@/lib/audio";
 import { DiceStage } from "./DiceStage";
 
@@ -22,8 +23,10 @@ const DECLARE_FACES: readonly Face[] = ["1", "2", "3", "4", "5", "6", "7", "8", 
 export interface BurstOverlayProps {
   snapshot: ClientSnapshot;
   pending: PendingInput | null;
+  diceCue?: Extract<EventCue, { kind: "dice_roll" }> | null;
   nameOf: NameOf;
   onDispatch: (action: Action) => void;
+  onAckDiceCue?: (cueId: string) => void;
   onPickColor: (color: Color) => void;
   onPickShuffleMode: (mode: ShuffleChoice) => void;
   onPickDeclare: (color: Color, face: Face) => void;
@@ -43,8 +46,10 @@ export interface BurstOverlayProps {
 export function BurstOverlay({
   snapshot,
   pending,
+  diceCue = null,
   nameOf,
   onDispatch,
+  onAckDiceCue,
   onPickColor,
   onPickShuffleMode,
   onPickDeclare,
@@ -60,8 +65,37 @@ export function BurstOverlay({
 
   const w = snapshot.activeWindow;
   const isMyWindow = Boolean(w && w.type !== "skillDraft" && w.actors.includes(snapshot.youSeat));
+  const respondActions = snapshot.legalActions.filter((a) => a.type === "respond");
   const deadlineMs = isMyWindow && w?.deadline ? Date.parse(w.deadline) : null;
   const validDeadline = deadlineMs !== null && Number.isFinite(deadlineMs) ? deadlineMs : null;
+
+  const interactiveDice =
+    isMyWindow &&
+    w?.type === "diceTakeover" &&
+    snapshot.dice &&
+    snapshot.dice.values.length > 0 &&
+    respondActions.length > 0
+      ? snapshot.dice
+      : null;
+
+  const activeDicePopup = interactiveDice
+    ? {
+        mode: "takeover" as const,
+        rollKey: interactiveDice.rolledAt ?? snapshot.version,
+        values: interactiveDice.values,
+        sides: interactiveDice.sides,
+        caption: diceCaption(interactiveDice, nameOf),
+      }
+    : diceCue && diceCue.values.length > 0
+      ? {
+          mode: "confirm" as const,
+          cueId: diceCue.id,
+          rollKey: diceCue.id,
+          values: diceCue.values,
+          sides: diceCue.sides,
+          caption: diceCaption(diceCue, nameOf),
+        }
+      : null;
 
   useEffect(() => {
     if (!isMyWindow || !w) {
@@ -79,10 +113,7 @@ export function BurstOverlay({
   }, [isMyWindow, w, playSfx]);
 
   // 本人交互式 `diceTakeover` 舞台承接了起手掷骰（cue-sequencer 自动消除了背景 cue），此处同步发骰音
-  const interactiveDiceKey =
-    isMyWindow && w?.type === "diceTakeover" && snapshot.dice && snapshot.dice.values.length > 0
-      ? (snapshot.dice.rolledAt ?? snapshot.version)
-      : null;
+  const interactiveDiceKey = interactiveDice ? (interactiveDice.rolledAt ?? snapshot.version) : null;
   useEffect(() => {
     if (interactiveDiceKey === null) {
       lastDiceRollKeyRef.current = null;
@@ -95,6 +126,20 @@ export function BurstOverlay({
       { id: "dice_land", delayMs: DICE_LAND_DELAY_MS },
     ]);
   }, [interactiveDiceKey, playBatch]);
+
+  // 统一掷骰确认弹窗支持 Enter / Escape 快捷确认关闭
+  const confirmDiceCueId = !pending && activeDicePopup?.mode === "confirm" ? activeDicePopup.cueId : null;
+  useEffect(() => {
+    if (!confirmDiceCueId || !onAckDiceCue) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" || e.key === "Enter") {
+        playSfx("ui_click");
+        onAckDiceCue(confirmDiceCueId);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [confirmDiceCueId, onAckDiceCue, playSfx]);
 
   // 响应窗口最后 5 秒每秒滴答警示
   useEffect(() => {
@@ -233,6 +278,78 @@ export function BurstOverlay({
     );
   }
 
+  const totalMs =
+    w && windowTotalRef.current?.id === w.id ? windowTotalRef.current.totalMs : 30_000;
+  const leftMs = validDeadline !== null ? Math.max(0, validDeadline - nowMs) : null;
+  const ratio = leftMs !== null ? Math.min(1, leftMs / totalMs) : 0;
+
+  // 4. 统一屏幕中心掷骰弹窗（强袭重掷接管 & 全部非接管掷骰结果确认共用同一套 UI 与逻辑）
+  if (activeDicePopup) {
+    const isTakeover = activeDicePopup.mode === "takeover";
+    return (
+      <>
+        <div className="focus-scrim is-open" aria-hidden="true" />
+        <div
+          className="burst-stage burst-stage--dice"
+          role="dialog"
+          aria-modal="true"
+          aria-label={isTakeover ? "掷骰重掷" : "掷骰结果"}
+          data-testid={isTakeover ? "dice-takeover-modal" : "dice-confirm-modal"}
+        >
+          <DiceStage
+            rollKey={activeDicePopup.rollKey}
+            values={activeDicePopup.values}
+            sides={activeDicePopup.sides}
+            caption={activeDicePopup.caption}
+          />
+
+          {isTakeover && leftMs !== null ? (
+            <div className="timer-row">
+              <div className="timer-track">
+                <div className="timer-fill" style={{ transform: `scaleX(${ratio.toFixed(3)})` }} />
+              </div>
+              <span className="timer-num">{Math.ceil(leftMs / 1000)}s</span>
+            </div>
+          ) : null}
+
+          <div className="burst-actions">
+            {isTakeover ? (
+              respondActions.map((act, idx) => {
+                const isPass =
+                  act.choice === "pass" ||
+                  act.choice === "decline" ||
+                  act.choice === "refuse" ||
+                  act.choice === "keep";
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    className={`btn btn--cta-sub ${isPass ? "btn--ghost" : "btn--gold"}`}
+                    onClick={() => onDispatch(act)}
+                  >
+                    {buttonLabel(act, snapshot, nameOf)}
+                  </button>
+                );
+              })
+            ) : (
+              <button
+                type="button"
+                className="btn btn--gold btn--cta"
+                data-testid="dice-confirm-btn"
+                onClick={() => {
+                  playSfx("ui_click");
+                  onAckDiceCue?.(activeDicePopup.cueId);
+                }}
+              >
+                确认
+              </button>
+            )}
+          </div>
+        </div>
+      </>
+    );
+  }
+
   if (!isMyWindow || !w) return null;
 
   // 手牌直接选牌型窗口（摸 N 弃 N / 交牌 / 换牌）不盖全屏遮罩，直接走手牌多选 + 浮动 CTA
@@ -240,13 +357,7 @@ export function BurstOverlay({
     return null;
   }
 
-  const respondActions = snapshot.legalActions.filter((a) => a.type === "respond");
-  const totalMs =
-    windowTotalRef.current?.id === w.id ? windowTotalRef.current.totalMs : 30_000;
-  const leftMs = validDeadline !== null ? Math.max(0, validDeadline - nowMs) : null;
-  const ratio = leftMs !== null ? Math.min(1, leftMs / totalMs) : 0;
-
-  // 4. 通用四色选色窗口（如专精♥9 亮出翻到无色底牌时自选专精色，06-Q72 方案 A）
+  // 5. 通用四色选色窗口（如专精♥9 亮出翻到无色底牌时自选专精色，06-Q72 方案 A）
   if (w.type === "chooseColor") {
     const byColor = new Map(respondActions.map((a) => [a.choice, a]));
     return (
@@ -362,35 +473,21 @@ export function BurstOverlay({
     );
   }
 
-  // 5. 掷骰 / 重骰 & 其余响应窗口（结盟 / 影歌亮牌 / 摸牌确认 / 打断）
-  const rolls = snapshot.dice?.values ?? null;
+  // 7. 其余响应窗口（结盟 / 影歌亮牌 / 摸牌确认 / 打断）
   if (respondActions.length === 0) return null;
-
-  const isDiceStage = w.type === "diceTakeover" && Boolean(rolls && rolls.length > 0);
 
   return (
     <>
       <div className="focus-scrim is-open" aria-hidden="true" />
       <div
-        className={isDiceStage ? "burst-stage" : "burst-stage burst-stage--panel"}
+        className="burst-stage burst-stage--panel"
         role="dialog"
         aria-modal="true"
         aria-label="响应选择"
       >
-        {!isDiceStage ? (
-          <strong style={{ fontSize: 16, color: "var(--gold-hi)", textAlign: "center" }}>
-            {sayFor(snapshot, nameOf)}
-          </strong>
-        ) : null}
-
-        {isDiceStage && snapshot.dice && rolls ? (
-          <DiceStage
-            rollKey={snapshot.dice.rolledAt ?? snapshot.version}
-            values={rolls}
-            sides={snapshot.dice.sides}
-            caption={diceCaption(snapshot.dice, nameOf)}
-          />
-        ) : null}
+        <strong style={{ fontSize: 16, color: "var(--gold-hi)", textAlign: "center" }}>
+          {sayFor(snapshot, nameOf)}
+        </strong>
 
         {leftMs !== null ? (
           <div className="timer-row">
@@ -401,7 +498,7 @@ export function BurstOverlay({
           </div>
         ) : null}
 
-        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "center", gap: 10 }}>
+        <div className="burst-actions">
           {respondActions.map((act, idx) => {
             const isPass =
               act.choice === "pass" ||

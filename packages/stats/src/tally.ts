@@ -1,7 +1,7 @@
 // 相对路径而不是 `@roft/engine`：边缘函数在 Deno 下跑，那边没有 import map
 // （`deno.json` 只关掉了 node_modules 解析），裸标识符解析不了。
 // 既有的 `supabase/functions/*/index.ts` 也都是这么 import 引擎的，跟着走。
-import type { Card, EngineEvent, GameState } from "../../engine/src/index.ts";
+import { winnersOf, type Card, type EngineEvent, type GameState } from "../../engine/src/index.ts";
 import type { GameFlags, SeatDelta, Tally } from "./types.ts";
 
 /** 04 «神 四神»：四神的技能 id。见神 / 万神殿都认这四个。 */
@@ -86,7 +86,8 @@ export function tallyGame(
 ): Map<number, { delta: SeatDelta; flags: GameFlags }> {
   const seats = final.seats ?? [];
   const board = final.board;
-  const winner = board?.winner;
+  const winners = winnersOf(board);
+  const winnerSet = new Set(winners);
   const out = new Map<number, SeatDelta>();
   for (let i = 0; i < seats.length; i++) out.set(i, zero());
   const at = (s: unknown) => (typeof s === "number" ? out.get(s) : undefined);
@@ -257,8 +258,8 @@ export function tallyGame(
 
   for (let seat = 0; seat < seats.length; seat++) {
     const d = out.get(seat)!;
-    const won = winner === seat;
-    const drew = winner === undefined;
+    const won = winnerSet.has(seat);
+    const drew = winners.length === 0;
 
     d.games = 1;
     d.wins = won ? 1 : 0;

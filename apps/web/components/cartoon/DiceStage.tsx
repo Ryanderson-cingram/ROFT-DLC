@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type CSSProperties } from "react";
-import { diceSidesOf } from "@roft/client-core";
+import { DICE_LAND_DELAY_MS, diceSidesOf } from "@roft/client-core";
 
 export interface DiceStageProps {
   /** 每次掷骰 / 重掷的单调唯一键（由服务端 `rolledAt` 或 `cue.id` 提供），变更即重新播放完整翻滚动画。 */
@@ -34,7 +34,7 @@ export function DiceStage({ rollKey, values, sides, caption }: DiceStageProps) {
     const done = setTimeout(() => {
       clearInterval(interval);
       setRolling(false);
-    }, 380);
+    }, DICE_LAND_DELAY_MS);
     return () => {
       clearInterval(interval);
       clearTimeout(done);
@@ -53,7 +53,7 @@ export function DiceStage({ rollKey, values, sides, caption }: DiceStageProps) {
             <span
               key={`${rollKey}-${idx}`}
               className={`die-cube${rolling ? " is-rolling" : " is-landed"}`}
-              style={{ "--die-delay": `${idx * 75}ms` } as CSSProperties}
+              style={{ "--die-delay": `${idx * 55}ms` } as CSSProperties}
               aria-label={`第 ${idx + 1} 颗骰子 ${val} 点`}
             >
               {shown}
@@ -61,11 +61,13 @@ export function DiceStage({ rollKey, values, sides, caption }: DiceStageProps) {
           );
         })}
       </div>
-      {!rolling ? (
-        <div className="dice-result-pill">
-          {values.length === 1 ? `掷出 ${values[0]} 点` : `掷出 ${values.join(" / ")} 点`}
-        </div>
-      ) : null}
+      <div className={`dice-result-pill${rolling ? " is-rolling" : ""}`}>
+        {rolling
+          ? "掷骰中…"
+          : values.length === 1
+            ? `掷出 ${values[0]} 点`
+            : `掷出 ${values.join(" / ")} 点`}
+      </div>
     </div>
   );
 }

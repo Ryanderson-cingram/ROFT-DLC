@@ -22,7 +22,8 @@ describe("gameEnded", () => {
     expect(r.rejected).toBeUndefined();
     expect(r.state.phase).toBe("finished");
     expect(r.state.board!.winner).toBe(0);
-    expect(ended(r.events)).toEqual([{ type: "gameEnded", public: { winner: 0 } }]);
+    expect(r.state.board!.winners).toEqual([0]);
+    expect(ended(r.events)).toEqual([{ type: "gameEnded", public: { winner: 0, winners: [0] } }]);
   });
 
   it("终局事件排在**最后**——它是这一串结算的收尾，不是中间某一步", () => {

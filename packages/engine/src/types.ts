@@ -165,8 +165,10 @@ export interface Board {
    * **无条件记**，与谁亮着什么无关——连横可能中途才亮出来。
    */
   funcPlay?: { thisTurn: boolean; lastTurn: boolean }[];
-  /** 缺席 + `phase: "finished"` = **平局**（U8：洗满 2 次后牌堆再度见底且无人打完）。 */
+  /** 缺席 + `phase: "finished"` = **平局**（U8：洗满 2 次后牌堆再度见底且无人打完）。共同胜利时为首位主胜者（`= winners[0]`）。 */
   winner?: number;
+  /** 终局全部获胜座位（单胜为 `[winner]`，共同胜利为 `[primaryWinner, ...coWinners]`；平局或未终局缺席）。 */
+  winners?: number[];
 }
 
 /**
@@ -383,8 +385,10 @@ export interface ClientSnapshot {
   chosen?: Record<string, { key: string; seat: number }>;
   /** U7b 补喊宽限：`seat` 在 `until`（ISO）之前抓不得。 */
   unoGrace?: { seat: number; until: string };
-  /** `phase === "finished"` 且这里缺席 = 平局，UI 要按「无赢家」写文案（U8）。 */
+  /** `phase === "finished"` 且这里缺席 = 平局，UI 要按「无赢家」写文案（U8）。共同胜利时为首位主胜者（`= winners[0]`）。 */
   winner?: number;
+  /** 终局全部获胜座位（共同胜利如合纵+连横时含多位获胜者；平局或未终局缺席）。 */
+  winners?: number[];
   legalActions: Action[];
   /** 按 action 类型给出的「为什么现在不能」人话（UI 的 L2 层）。 */
   disabledReasons: Record<string, string>;

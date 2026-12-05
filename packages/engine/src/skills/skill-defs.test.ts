@@ -91,6 +91,7 @@ describe('取值白名单与联合类型同步', () => {
     steadfast_cycle: true,
     alliance_pair: true,
     alliance_swap: true,
+    alliance_co_win: true,
     alliance_draw_offer: true,
     eight_gates_draw: true,
     turn_end_status_grant: true,

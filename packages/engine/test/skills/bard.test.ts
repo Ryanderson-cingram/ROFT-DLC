@@ -92,12 +92,52 @@ describe("选歌：四支各一个按钮，选/切换占主动条（01-S20）", 
     expect(r.state.board!.chosen).toEqual({ "club-5": { key: "战争序", seat: 0 } });
   });
 
-  it("开唱条件：上家打出的是 +2/+4 时唱不了（惩罚轮里换不了歌）", () => {
-    const s = seated({ playedPile: [card("Y", "+2")] });
-    expect(legalActions(s, 0).some((a) => a.type === "activateSkill")).toBe(false);
-    expect(sing(s, "活泼板").rejected?.reason).toBe("skill_unavailable");
-    // +4 同理
-    expect(sing(seated({ playedPile: [card(null, "+4")] }), "活泼板").rejected?.reason).toBe("skill_unavailable");
+  it("自由态通用门禁：上家吃下 +4/+2 后轮到吟游可正常换歌（不按牌河顶牌特判），自身被惩罚或被封印时才拦", () => {
+    // 场景：座位 0 出 +4 → 座位 1 吃下 +4 交回合 → 轮到座位 2（吟游），此时牌顶仍是 +4，但座位 2 处于自由态，可换歌
+    const plus4 = card(null, "+4");
+    const init = table(
+      [[plus4, card("R", "1")], [card("Y", "1")], [card("B", "3"), card("G", "5")]],
+      {
+        playedPile: [R7],
+        drawPile: filler(40),
+        skills: [null, null, "club-5"],
+        revealed: [false, false, true],
+        chosen: { "club-5": { key: "活泼板", seat: 2 } },
+      },
+    );
+    const played = applyAction(
+      init,
+      { type: "playCards", seat: 0, cardIds: [plus4.id], chosenColor: "B" },
+      ctx(),
+    );
+    expect(played.rejected).toBeUndefined();
+    const eaten = eat(played.state, 1);
+    expect(eaten.rejected).toBeUndefined();
+    expect(eaten.state.phase).toBe("turnStart");
+    expect(eaten.state.board!.currentSeat).toBe(2);
+    expect(eaten.state.board!.playedPile[0].face).toBe("+4");
+    expect(eaten.state.board!.punish).toBeUndefined();
+
+    // 自由态：可正常换歌
+    expect(legalActions(eaten.state, 2).filter((a) => a.type === "activateSkill").map((a) => a.effectKey))
+      .toEqual([...SONGS]);
+    const switched = sing(eaten.state, "战争序", 2);
+    expect(switched.rejected).toBeUndefined();
+    expect(switched.state.board!.chosen).toEqual({ "club-5": { key: "战争序", seat: 2 } });
+
+    // 自身正处于惩罚窗口或惩罚回合：通用压制层/窗口机拦截
+    const underPunishWindow = facing(seated(), 0, chain(4, 1));
+    expect(legalActions(underPunishWindow, 0).some((a) => a.type === "activateSkill")).toBe(false);
+    expect(sing(underPunishWindow, "活泼板").rejected?.reason).toBe("pending_window");
+
+    const underPunishTurn = seated({ punish: chain(4, 1) });
+    expect(legalActions(underPunishTurn, 0).some((a) => a.type === "activateSkill")).toBe(false);
+    expect(sing(underPunishTurn, "活泼板").rejected?.reason).toBe("suppressed");
+
+    // 自身被血棘封印：通用压制层拦截
+    const sealed = seated({ statuses: [[{ id: "封印", bySeat: 1 }], [], []] });
+    expect(legalActions(sealed, 0).some((a) => a.type === "activateSkill")).toBe(false);
+    expect(sing(sealed, "活泼板").rejected?.reason).toBe("suppressed");
   });
 
   it("未亮出 / 不是自己的回合 → 唱不了（V3 / T1）", () => {

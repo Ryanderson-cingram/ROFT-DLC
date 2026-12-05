@@ -116,6 +116,7 @@ export type EventCue =
       seq: number;
       kind: "game_over";
       winner?: number;
+      winners?: readonly number[];
       durationMs: number;
       blocking: true;
     };
@@ -314,11 +315,17 @@ export function planEventCues(events: readonly ClientEvent[], youSeat: number): 
         break;
       }
       case "gameEnded": {
+        const winners = Array.isArray(p.winners)
+          ? (p.winners as unknown[]).filter((x): x is number => typeof x === "number")
+          : typeof p.winner === "number"
+            ? [p.winner]
+            : [];
         cues.push({
           id,
           seq: ev.seq,
           kind: "game_over",
-          ...(typeof p.winner === "number" ? { winner: p.winner } : {}),
+          ...(typeof p.winner === "number" ? { winner: p.winner } : winners.length > 0 ? { winner: winners[0] } : {}),
+          ...(winners.length > 0 ? { winners } : {}),
           durationMs: CUE_DURATIONS.gameOver,
           blocking: true,
         });

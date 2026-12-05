@@ -13,7 +13,7 @@ import { openStealSwap } from "../actions/nightlord.ts";
 import { openHarvest } from "../actions/soul-harvest.ts";
 import { commit, passTurn, pickFromHand, reject } from "../legal.ts";
 import { swapWithAlly } from "./alliance.ts";
-import { canChooseOption, chooseOption } from "./bard.ts";
+import { chooseOption } from "./bard.ts";
 import { paramsOfEffect } from "./params.ts";
 import { priorityOfEffect } from "./primitives/draw-modifier.ts";
 import { spendMarks } from "./primitives/marks.ts";
@@ -112,9 +112,8 @@ const bloodthorn: SkillHandler = (state, b, seat, input, ctx, data) =>
 /** `alliance_swap`（合纵♠5 / 连横♠6①b）：与盟友整副手牌互换。 */
 const allianceSwap: SkillHandler = (state, b, seat, _input, ctx) => swapWithAlly(state, b, seat, ctx);
 
-/** `bard_sing`（吟游♣5①）：选择一支歌声选项，写入 `Board.chosen`。 */
+/** `bard_sing`（吟游♣5①）：选择一支歌声选项，写入 `Board.chosen`（自由态门禁由通用压制层与阶段机统一兜底）。 */
 const bard: SkillHandler = (state, b, seat, input) => {
-  if (!canChooseOption(b)) return reject(state, "skill_unavailable");
   const id = input.def.id;
   return {
     state: commit(state, chooseOption(b, id, input.key, seat)),

@@ -22,6 +22,7 @@ export const primitives: ReadonlySet<string> = new Set<string>([
   "turn_flow", //    改写回合的流向：跳过自己的回合（影歌♦3②）
   "punish_amount", //改写惩罚段的贡献张数（强袭♦1①掷骰定倍率）
   "dice", //         01-R1 三面骰，含「掷骰接管」两段式窗口（强袭♦1②）
+  "victory_rule", // 改写终局胜者集合（如合纵♠5 / 连横♠6 结盟共同胜利、未来飞升主神/神官同胜）
   "meta_rule", //    02 §2 的 kind：改写全局或自身规则
   // 下面两个是 02 §2 的 `kind` 值，不是机制。放进来只是因为 kind 与原语名共用一个
   // 命名空间；「这个技能真的能执行吗」由 loadSkills 另外查 HANDLERS，见 registry.ts。

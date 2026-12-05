@@ -6,6 +6,7 @@
  */
 import { resolveConfig } from "../config.ts";
 import { drawCards, drawEvents, giveTo } from "./draw.ts";
+import { finishGame } from "./endgame.ts";
 import { commit, isNumberCard, passTurn, reject, windowIdOf } from "../legal.ts";
 import { deferToStack, popWindow, withStack } from "../runtime/stack.ts";
 import { SKILL_DATA } from "../skills/data.ts";
@@ -129,10 +130,9 @@ export function settleRaid(
     drawnPlayable: null,
   };
   if (interrupted.hands[action.seat].length === 0 && isNumberCard(played)) {
-    return {
-      state: commit(state, { ...interrupted, punish: undefined, winner: action.seat }, "finished"),
-      events: [{ type: "raided", public: { by: action.seat, target: victim, card: played, voided: 0, won: true } }],
-    };
+    return finishGame(state, interrupted, action.seat, [
+      { type: "raided", public: { by: action.seat, target: victim, card: played, voided: 0, won: true } },
+    ]);
   }
   const cfg = resolveConfig(state.config);
   const r = drawCards(

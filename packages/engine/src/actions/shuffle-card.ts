@@ -11,7 +11,7 @@
 import { resolveConfig } from "../config.ts";
 import { shuffle } from "../deck.ts";
 import { openDrawDiscard } from "./draw-discard.ts";
-import { settleEmptyHand, settleWin } from "./endgame.ts";
+import { finishGame, settleEmptyHand, settleWin } from "./endgame.ts";
 import { calledThisTurn, colorLocked, commit, nextSeat, passTurn, reject, windowIdOf } from "../legal.ts";
 import { deferToStack, popWindow, withStack } from "../runtime/stack.ts";
 import { commitExposedWindow, pushWindow, topWindow, topWindowOf } from "../windows/helpers.ts";
@@ -147,11 +147,7 @@ export function settleShuffleCancel(
   const v = settleEmptyHand(placed, victim, ctx, cfg);
 
   const win = settleWin(v.board, action.seat, cancelCard);
-  if (win)
-    return {
-      state: commit(state, { ...win.board, punish: undefined, winner: action.seat }, "finished"),
-      events: [...events, ...v.events, ...win.events],
-    };
+  if (win) return finishGame(state, win.board, action.seat, [...events, ...v.events, ...win.events]);
   const c = settleEmptyHand(v.board, action.seat, ctx, cfg);
   const all = [...events, ...v.events, ...c.events];
 

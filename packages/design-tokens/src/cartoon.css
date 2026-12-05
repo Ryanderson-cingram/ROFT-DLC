@@ -1006,7 +1006,7 @@ body {
   --cw: 58px;
 }
 
-/* 统一多选项技能弹窗选项网格 & 掷骰确认弹窗层级 */
+/* 统一多选项技能弹窗选项网格 */
 .skill-option-grid {
   display: flex;
   flex-direction: column;
@@ -1016,12 +1016,6 @@ body {
 .skill-option-grid .btn {
   width: 100%;
   justify-content: center;
-}
-.cue-dice-scrim {
-  z-index: 28;
-}
-.cue-dice-stage {
-  z-index: 29;
 }
 
 /* 轻量加载转圈指示器（用于房间添加 AI / 准备 / 开局等异步元操作） */
@@ -1068,6 +1062,15 @@ body {
   border: 2px solid rgba(255, 214, 118, 0.58);
   background: linear-gradient(160deg, rgba(58, 32, 102, 0.96), rgba(22, 13, 46, 0.98));
   box-shadow: 0 8px 0 #120824, 0 24px 60px rgba(0, 0, 0, 0.78);
+}
+.burst-stage--dice {
+  top: 50%;
+}
+.burst-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
 }
 .penalty-orb {
   display: grid;
@@ -1136,12 +1139,14 @@ body {
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 12px 18px;
+  width: 100%;
+  max-width: 312px;
+  padding: 14px 20px;
   border-radius: 22px;
   border: 2px solid rgba(255, 216, 102, 0.52);
   background: linear-gradient(155deg, rgba(48, 26, 92, 0.92), rgba(20, 11, 44, 0.95));
   box-shadow: 0 6px 0 #120826, 0 18px 44px rgba(0, 0, 0, 0.65);
-  animation: stage-pop 220ms var(--ease-pop) both;
+  text-align: center;
 }
 .dice-caption {
   font-size: 13.5px;
@@ -1167,7 +1172,7 @@ body {
   box-shadow: 0 6px 0 #241036, 0 0 34px rgba(255, 216, 102, 0.72);
 }
 .die-cube.is-rolling {
-  animation: die-tumble 400ms var(--ease-pop) var(--die-delay, 0ms) both;
+  animation: die-tumble 320ms var(--ease-pop) var(--die-delay, 0ms) both;
 }
 .die-cube.is-landed {
   border-color: var(--gold-edge);
@@ -1175,6 +1180,7 @@ body {
   animation: die-land 240ms var(--ease-pop) both;
 }
 .dice-result-pill {
+  min-height: 26px;
   padding: 3px 14px;
   border-radius: 999px;
   border: 1.5px solid var(--gold);
@@ -1183,6 +1189,12 @@ body {
   font-size: 13px;
   font-weight: 900;
   animation: cta-pop 200ms var(--ease-pop) both;
+}
+.dice-result-pill.is-rolling {
+  border-color: rgba(255, 216, 102, 0.34);
+  background: rgba(255, 216, 102, 0.08);
+  color: var(--ink-soft);
+  animation: none;
 }
 @keyframes die-tumble {
   0% { transform: translateY(-34px) rotate(-220deg) scale(0.58); opacity: 0.2; }
@@ -1723,6 +1735,9 @@ body {
   .discard-delta-pop,
   .hand-card.is-new-draw,
   .flip-card-inner,
+  .burst-stage,
+  .die-cube,
+  .dice-result-pill,
   .modal-layer,
   .modal-card,
   .naked-layer,

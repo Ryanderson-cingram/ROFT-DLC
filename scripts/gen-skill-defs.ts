@@ -155,6 +155,7 @@ export const ENUMS: Record<string, Set<string>> = {
     'steadfast_cycle',
     'alliance_pair',
     'alliance_swap',
+    'alliance_co_win',
     'alliance_draw_offer',
     'eight_gates_draw',
     'turn_end_status_grant',
@@ -216,6 +217,7 @@ const MODIFIES = new Set([
   'play_count',
   'turn_flow',
   'dice',
+  'victory_rule',
 ]);
 
 const clean = (s: string) => s.trim().replace(/\s+$/, '');

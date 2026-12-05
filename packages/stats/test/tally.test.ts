@@ -75,6 +75,35 @@ describe("tallyGame · 对着真引擎的事件流", () => {
     expect(loser.vsPlayer).toEqual({ u0: { n: 1, w: 0 }, u2: { n: 1, w: 0 } });
   });
 
+  it("合纵+连横结盟共同胜利：两位盟友同时记胜场、连胜与盟友胜率，局外人记负", () => {
+    const s = table([[card("R", "5")], [card("B", "3")], [card("G", "9")]], {
+      skills: ["spade-5", null, "spade-6"],
+      revealed: [true, false, true],
+      alliance: { allied: true, seats: [0, 2] },
+    });
+    const r = applyAction(s, { type: "playCards", seat: 0, cardIds: [s.board!.hands[0][0].id] }, {
+      rng: () => 0.5,
+      now: NOW,
+    });
+    expect(r.state.board!.winners).toEqual([0, 2]);
+
+    const t = tallyGame(
+      [{ type: "allianceFormed", public: { seats: [0, 2] } }, ...r.events],
+      r.state,
+      NOON,
+    );
+    expect(t.get(0)!.delta.wins).toBe(1);
+    expect(t.get(0)!.flags.won).toBe(true);
+    expect(t.get(0)!.delta.withAlly).toEqual({ u2: { n: 1, w: 1 } });
+
+    expect(t.get(2)!.delta.wins).toBe(1);
+    expect(t.get(2)!.flags.won).toBe(true);
+    expect(t.get(2)!.delta.withAlly).toEqual({ u0: { n: 1, w: 1 } });
+
+    expect(t.get(1)!.delta.wins).toBe(0);
+    expect(t.get(1)!.flags.won).toBe(false);
+  });
+
   it("摸牌 → cardsDrawn 按张数累加，且破掉零封", () => {
     const s = table([[card("Y", "9")], [card("B", "3")], [card("G", "9")]]);
     const r = applyAction(s, { type: "drawCard", seat: 0 }, { rng: () => 0.5, now: NOW });

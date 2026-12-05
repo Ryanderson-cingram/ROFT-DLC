@@ -8,7 +8,6 @@
  */
 import { sealedTargetOf } from "../actions/bloodthorn.ts";
 import { allyOf } from "../skills/alliance.ts";
-import { canChooseOption } from "../skills/bard.ts";
 import { paramsOfEffect } from "../skills/params.ts";
 import { spendMarks } from "../skills/primitives/marks.ts";
 import type { SkillBehavior, SkillDef, SkillEffect } from "../skills/types.ts";
@@ -25,8 +24,6 @@ export const BEHAVIOR_PRECONDITIONS: Partial<Record<SkillBehavior, BehaviorPreco
   bloodthorn_drain: (b, seat) => sealedTargetOf(b, seat) !== undefined,
   /** 合纵♠5 / 连横♠6①b：必须存在未被封印压制的有效盟友 */
   alliance_swap: (b, seat) => allyOf(b, seat) !== undefined,
-  /** 吟游♣5①：上家刚打出的不是 +2 / +4 才可开唱/换歌 */
-  bard_sing: (b) => canChooseOption(b),
   /** 司夜♣3②：场上必须存在至少一名还有手牌的对手 */
   steal_swap: (b, seat) => b.hands.some((h, i) => i !== seat && h.length > 0),
 };

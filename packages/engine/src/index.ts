@@ -19,6 +19,7 @@ import { handlerFor } from "./skills/handlers.ts";
 import { liveDef } from "./skills/live.ts";
 import { multiPlayAllowed } from "./skills/primitives/playability.ts";
 import { isSkillSealed } from "./skills/primitives/suppression.ts";
+import { winnersOf } from "./skills/victory.ts";
 import {
   claimWindowTimeout, projectActiveWindow, respondWindow, windowLegalActions,
 } from "./windows/registry.ts";
@@ -29,6 +30,8 @@ export * from "./types.ts";
 export { DEFAULT_ENGINE_CONFIG, resolveConfig } from "./config.ts";
 export type { ColoredFace, DeepPartial, EngineConfig } from "./config.ts";
 export { PLAY_MODIFIERS } from "./actions/play-cards.ts";
+export { PUNISH_RESPONSE_PLUGINS } from "./actions/punish-plugins.ts";
+export type { PunishResponsePlugin } from "./actions/punish-plugins.ts";
 export {
   closeTopWindow, commitExposedWindow, freezeTopWindowId, popWindow, pushWindow, replaceTopWindow, topWindow, topWindowOf,
 } from "./windows/helpers.ts";
@@ -55,6 +58,8 @@ import { COLORS } from "./deck.ts";
 export { buildDeck, shuffle } from "./deck.ts";
 export { isPlayable, windowIdOf } from "./legal.ts";
 export { cardLabel, CHOICE_LABEL, choiceLabel, colorLabel, faceLabel } from "./label.ts";
+export { resolveWinners, VICTORY_RESOLVERS, winnersOf } from "./skills/victory.ts";
+export type { VictoryResolver } from "./skills/victory.ts";
 export { skills as loadedSkills } from "./skills/registry.ts";
 export { DICE_RESUME_HANDLERS, L6_PROCEDURE_HANDLERS } from "./runtime/continuations.ts";
 export { dispatchTurnEndTriggers, runResolutionStack } from "./runtime/stepper.ts";
@@ -135,13 +140,15 @@ function settleEnd(before: GameState, r: ApplyResult, cfg: EngineConfig): ApplyR
     stalemate(state.board, cfg)
   )
     state = clearStack({ ...state, phase: "finished" });
-  if (state.phase === "finished" && before.phase !== "finished")
+  if (state.phase === "finished" && before.phase !== "finished") {
+    const winners = winnersOf(state.board);
     events = [...events, {
       type: "gameEnded",
-      public: state.board?.winner === undefined
+      public: winners.length === 0
         ? { reason: "deck_exhausted" }
-        : { winner: state.board.winner },
+        : { winner: winners[0], winners },
     }];
+  }
   return state === r.state && events === r.events ? r : { ...r, state, events };
 }
 
@@ -406,6 +413,7 @@ export function projectView(state: GameState, seat: number): ClientSnapshot {
     chosen: b?.chosen,
     unoGrace: b?.unoGrace,
     winner: b?.winner,
+    winners: b?.winners,
     legalActions: legalActions(state, seat),
     disabledReasons: disabledReasons(state, seat),
   };

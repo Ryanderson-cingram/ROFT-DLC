@@ -788,7 +788,7 @@
       "name": "合纵",
       "suit_rank": "♠5",
       "status": "✅",
-      "summary": "亮出时连横须立刻响应；相应则换牌+之后回合开始可换；无响应则**每张**功能牌后摸2弃2",
+      "summary": "亮出时连横须立刻响应；相应则换牌+之后回合开始可换+结盟双方同胜（受血棘双封压制）；无响应则**每张**功能牌后摸2弃2",
       "caveats": null,
       "pairs_with": "spade-6",
       "effects": [
@@ -813,6 +813,19 @@
           "duration": "instant"
         },
         {
+          "key": "1c",
+          "kind": "meta_rule",
+          "behavior": "alliance_co_win",
+          "window": "any",
+          "targeting": "single",
+          "once": "unlimited",
+          "stacks_with_turn_limit": false,
+          "modifies": [
+            "victory_rule"
+          ],
+          "duration": "while_revealed"
+        },
+        {
           "key": "2",
           "kind": "passive",
           "behavior": "alliance_draw_offer",
@@ -833,7 +846,7 @@
       "name": "连横",
       "suit_rank": "♠6",
       "status": "✅",
-      "summary": "对称；无响应则每张功能后摸1弃1，若上回合也打出功能则该次摸3弃3",
+      "summary": "对称（相应则结盟双方同胜）；无响应则每张功能后摸1弃1，若上回合也打出功能则该次摸3弃3",
       "caveats": null,
       "notes": "②的连击档见 01-S14b（上一个自己的回合也打出过功能牌）",
       "pairs_with": "spade-5",
@@ -857,6 +870,19 @@
           "once": "unlimited",
           "stacks_with_turn_limit": true,
           "duration": "instant"
+        },
+        {
+          "key": "1c",
+          "kind": "meta_rule",
+          "behavior": "alliance_co_win",
+          "window": "any",
+          "targeting": "single",
+          "once": "unlimited",
+          "stacks_with_turn_limit": false,
+          "modifies": [
+            "victory_rule"
+          ],
+          "duration": "while_revealed"
         },
         {
           "key": "2",
@@ -1111,7 +1137,7 @@
       "name": "吟游",
       "suit_rank": "♣5",
       "status": "✅",
-      "summary": "上家非+2/+4时可选歌声；选/切换占主动条；亮出时无歌声",
+      "summary": "回合开始自由态（未被血棘封印、未处于惩罚回合）可选/切换歌声；占主动条；亮出时无歌声",
       "caveats": null,
       "effects": [
         {

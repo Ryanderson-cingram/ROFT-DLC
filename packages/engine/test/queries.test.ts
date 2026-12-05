@@ -56,7 +56,7 @@ describe("canPayEffectCost 统一代价与行为前置校验", () => {
     expect(canPayEffectCost(boardOf({}, [[card("R", "3"), card("R", "4")], [], []]), 0, def, discardTwo)).toBe(true);
   });
 
-  it("按 BEHAVIOR_PRECONDITIONS 分派血棘 / 合纵连横 / 吟游的专属前置条件", () => {
+  it("按 BEHAVIOR_PRECONDITIONS 分派血棘 / 合纵连横的专属前置条件（吟游无牌面特判，交由通用压制层）", () => {
     const btDef = SKILL_DATA.byId.get("diamond-2")!;
     const btActive = btDef.effects!.find((e) => e.behavior === "bloodthorn_drain")!;
     expect(canPayEffectCost(boardOf(), 0, btDef, btActive)).toBe(false);
@@ -77,11 +77,12 @@ describe("canPayEffectCost 统一代价与行为前置校验", () => {
       ),
     ).toBe(false);
 
+    // 吟游♣5 不再按牌河顶牌做特判：即使顶牌是 +2/+4，只要处于自由态（非惩罚回合/未封印）即可开唱
     const bardDef = SKILL_DATA.byId.get("club-5")!;
     const bardSing = bardDef.effects!.find((e) => e.behavior === "bard_sing")!;
     expect(canPayEffectCost(boardOf({ playedPile: [card("R", "7")] }), 0, bardDef, bardSing)).toBe(true);
-    expect(canPayEffectCost(boardOf({ playedPile: [card("R", "+2")] }), 0, bardDef, bardSing)).toBe(false);
-    expect(canPayEffectCost(boardOf({ playedPile: [card(null, "+4")] }), 0, bardDef, bardSing)).toBe(false);
+    expect(canPayEffectCost(boardOf({ playedPile: [card("R", "+2")] }), 0, bardDef, bardSing)).toBe(true);
+    expect(canPayEffectCost(boardOf({ playedPile: [card(null, "+4")] }), 0, bardDef, bardSing)).toBe(true);
   });
 });
 

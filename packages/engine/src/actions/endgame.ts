@@ -7,6 +7,7 @@
 import { DEFAULT_ENGINE_CONFIG } from "../config.ts";
 import { commit, isNumberCard } from "../legal.ts";
 import { SKILL_DATA } from "../skills/data.ts";
+import { resolveWinners } from "../skills/victory.ts";
 import { drawCards, drawEvents, giveTo } from "./draw.ts";
 import { finalCardCost, payFinalCard } from "./nightlord.ts";
 import type { EngineConfig } from "../config.ts";
@@ -41,16 +42,23 @@ export function settleWin(
   return { board, events: [event] };
 }
 
-/** 收官的收场：终局、清掉未结算的惩罚链（`commit` 自动清空剩余结算栈）。 */
+/**
+ * 终局唯一出口：经 `VICTORY_RESOLVERS` 解析完整胜者集合（含合纵/连横等共同胜利），
+ * 清掉未结算惩罚链并进入 `finished`（`commit` 自动清空剩余结算栈）。
+ */
 export const finishGame = (
   state: GameState,
   board: Board,
   seat: number,
   events: EngineEvent[],
-): ApplyResult => ({
-  state: commit(state, { ...board, punish: undefined, winner: seat }, "finished"),
-  events,
-});
+  data: SkillData = SKILL_DATA,
+): ApplyResult => {
+  const winners = resolveWinners(board, seat, data);
+  return {
+    state: commit(state, { ...board, punish: undefined, winner: winners[0], winners }, "finished"),
+    events,
+  };
+};
 
 /**
  * 01-U5：这张牌**自身的效果全部结算完**、手牌仍为 0 → 补摸 1 张，游戏继续。

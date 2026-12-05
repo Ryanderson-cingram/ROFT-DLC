@@ -1,4 +1,4 @@
-import type { Card, StatusId } from "@roft/engine";
+import { winnersOf, type Card, type StatusId } from "@roft/engine";
 import type { ClientEvent } from "@roft/protocol";
 import type { EventCue } from "../motion/event-cues.ts";
 import { isBardSongKey } from "./bgm-selector.ts";
@@ -158,10 +158,11 @@ export function planCueAudio(cue: EventCue, youSeat: number): SfxPlayCommand[] {
       return [{ id: "hands_shuffle", duckBgmMs: 1100 }];
 
     case "game_over": {
-      if (cue.winner === undefined) {
+      const winners = winnersOf(cue);
+      if (winners.length === 0) {
         return [{ id: "result_draw", duckBgmMs: 1800 }];
       }
-      return [{ id: cue.winner === youSeat ? "result_win" : "result_lose", duckBgmMs: 2200 }];
+      return [{ id: winners.includes(youSeat) ? "result_win" : "result_lose", duckBgmMs: 2200 }];
     }
   }
 }

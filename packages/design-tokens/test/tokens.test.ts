@@ -59,4 +59,14 @@ describe("@roft/design-tokens", () => {
     expect(combined).not.toMatch(/\binset\s*:/);
     expect(combined).not.toMatch(/\bmargin-inline\s*:/);
   });
+
+  it("统一骰子舞台不复用带 translate(-50%,-50%) 的 stage-pop，且无冗余 cue-dice 覆盖层", () => {
+    const cartoonCss = readFileSync(resolve(import.meta.dirname, "../src/cartoon.css"), "utf8");
+    const diceStageBlock = cartoonCss.match(/\.dice-stage\s*\{[^}]*\}/)?.[0] ?? "";
+
+    expect(diceStageBlock).not.toBe("");
+    expect(diceStageBlock).not.toMatch(/stage-pop/);
+    expect(cartoonCss).toMatch(/\.burst-stage--dice\s*\{[^}]*top:\s*50%/);
+    expect(cartoonCss).not.toMatch(/\.cue-dice-(scrim|stage)\b/);
+  });
 });

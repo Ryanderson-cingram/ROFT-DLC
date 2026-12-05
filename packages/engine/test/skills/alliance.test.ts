@@ -479,3 +479,99 @@ describe("play 阶段亮出结盟换牌的防死锁与 drawnPlayable 清理", ()
     }
   });
 });
+
+describe("合纵/连横①c：结盟共同胜利（通用 victory_rule 解析管线，遵守血棘双封）", () => {
+  it("已结盟且双方未被封印：合纵或连横任一方打完末牌，双方同时获胜", () => {
+    // 座位 0（合纵）打完末牌 → 座位 0 与座位 2（连横）共同获胜
+    const c0 = card("Y", "3");
+    const s0 = table([[c0], [card("B", "1")], [card("G", "9")]], {
+      playedPile: [Y7],
+      drawPile: filler(10),
+      skills: ["spade-5", null, "spade-6"],
+      revealed: [true, false, true],
+      alliance: { allied: true, seats: [0, 2] },
+    });
+    const r0 = applyAction(s0, { type: "playCards", seat: 0, cardIds: [c0.id] }, ctx());
+    expect(r0.rejected).toBeUndefined();
+    expect(r0.state.phase).toBe("finished");
+    expect(r0.state.board!.winner).toBe(0);
+    expect(r0.state.board!.winners).toEqual([0, 2]);
+    expect(r0.events.find((e) => e.type === "gameEnded")!.public).toEqual({
+      winner: 0,
+      winners: [0, 2],
+    });
+    expect(projectView(r0.state, 2).winners).toEqual([0, 2]);
+
+    // 座位 2（连横）打完末牌 → 座位 2 与座位 0（合纵）共同获胜
+    const c2 = card("Y", "5");
+    const s2 = table([[card("B", "1")], [card("G", "9")], [c2]], {
+      playedPile: [Y7],
+      drawPile: filler(10),
+      currentSeat: 2,
+      skills: ["spade-5", null, "spade-6"],
+      revealed: [true, false, true],
+      alliance: { allied: true, seats: [0, 2] },
+    });
+    const r2 = applyAction(s2, { type: "playCards", seat: 2, cardIds: [c2.id] }, ctx());
+    expect(r2.rejected).toBeUndefined();
+    expect(r2.state.phase).toBe("finished");
+    expect(r2.state.board!.winner).toBe(2);
+    expect(r2.state.board!.winners).toEqual([2, 0]);
+    expect(r2.events.find((e) => e.type === "gameEnded")!.public).toEqual({
+      winner: 2,
+      winners: [2, 0],
+    });
+  });
+
+  it("局外人获胜或未结盟（未亮出/拒绝相应）→ 仅打完者单胜，不触发共同胜利", () => {
+    const c1 = card("Y", "4");
+    const outsiderWin = table([[card("B", "1")], [c1], [card("G", "9")]], {
+      playedPile: [Y7],
+      drawPile: filler(10),
+      currentSeat: 1,
+      skills: ["spade-5", null, "spade-6"],
+      revealed: [true, false, true],
+      alliance: { allied: true, seats: [0, 2] },
+    });
+    const rOut = applyAction(outsiderWin, { type: "playCards", seat: 1, cardIds: [c1.id] }, ctx());
+    expect(rOut.state.board!.winners).toEqual([1]);
+
+    const c0 = card("Y", "4");
+    const refused = table([[c0], [card("B", "1")], [card("G", "9")]], {
+      playedPile: [Y7],
+      drawPile: filler(10),
+      skills: ["spade-5", null, "spade-6"],
+      revealed: [true, false, false],
+      alliance: { allied: false },
+    });
+    const rRef = applyAction(refused, { type: "playCards", seat: 0, cardIds: [c0.id] }, ctx());
+    expect(rRef.state.board!.winners).toEqual([0]);
+  });
+
+  it("结盟后任一方被血棘封印（合纵连横双封）→ 共同胜利被统一压制层拦截，仅主胜者单胜", () => {
+    // 盟友（座位 2）被封印，座位 0 打完末牌 → 仅座位 0 获胜
+    const c0 = card("Y", "4");
+    const allySealed = table([[c0], [card("B", "1")], [card("G", "9")]], {
+      playedPile: [Y7],
+      drawPile: filler(10),
+      skills: ["spade-5", null, "spade-6"],
+      revealed: [true, false, true],
+      alliance: { allied: true, seats: [0, 2] },
+      statuses: [[], [], [{ id: "封印", bySeat: 1 }]],
+    });
+    const r1 = applyAction(allySealed, { type: "playCards", seat: 0, cardIds: [c0.id] }, ctx());
+    expect(r1.state.board!.winners).toEqual([0]);
+
+    // 自己（座位 0）被封印并打完末牌 → 仅座位 0 获胜
+    const selfSealed = table([[c0], [card("B", "1")], [card("G", "9")]], {
+      playedPile: [Y7],
+      drawPile: filler(10),
+      skills: ["spade-5", null, "spade-6"],
+      revealed: [true, false, true],
+      alliance: { allied: true, seats: [0, 2] },
+      statuses: [[{ id: "封印", bySeat: 1 }], [], []],
+    });
+    const r2 = applyAction(selfSealed, { type: "playCards", seat: 0, cardIds: [c0.id] }, ctx());
+    expect(r2.state.board!.winners).toEqual([0]);
+  });
+});

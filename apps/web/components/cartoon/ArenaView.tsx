@@ -16,7 +16,6 @@ import {
   buildLogLines,
   buttonLabel,
   costActionsOf,
-  diceCaption,
   dockSlots,
   globalPicks,
   handOverContextOf,
@@ -41,7 +40,6 @@ import { ARENA_ORBIT_SVG_URI, skillArtBackgroundStyle, skillVisualOf, UNO_COLORS
 import { useAudio } from "@/lib/audio";
 import { AudioControl } from "./AudioControl";
 import { BurstOverlay } from "./BurstOverlay";
-import { DiceStage } from "./DiceStage";
 import { DraftModal } from "./DraftModal";
 import { EnvBackdrop } from "./EnvBackdrop";
 import { HandRail } from "./HandRail";
@@ -311,31 +309,37 @@ export function ArenaView({
     }
   }, [frame.supersededIds]);
 
+  const isOwnDiceTakeover = Boolean(
+    snapshot.activeWindow?.type === "diceTakeover" &&
+      snapshot.activeWindow.actors.includes(snapshot.youSeat) &&
+      snapshot.dice &&
+      snapshot.dice.values.length > 0 &&
+      snapshot.legalActions.some((a) => a.type === "respond"),
+  );
+
   // 严格 FIFO 消费中心阻断演出队头：
-  // - 掷骰（requiresManualDismiss）由玩家点「确认」关闭并推进下一条，不再一闪而过；
+  // - 掷骰（requiresManualDismiss）交由 BurstOverlay 统一弹窗呈现与确认关闭，此处仅在真正登台时播音；
   // - 其余非交互演出（技能亮牌、全员洗牌）播完自动推进下一条。
   useEffect(() => {
     const spotlight = frame.spotlight;
     if (!spotlight) return;
+    if (requiresManualDismiss(spotlight)) {
+      if (isOwnDiceTakeover) return;
+      if (seenSpotlightRef.current !== spotlight.id) {
+        seenSpotlightRef.current = spotlight.id;
+        playBatch(planCueAudio(spotlight, snapshot.youSeat));
+      }
+      return;
+    }
     if (seenSpotlightRef.current !== spotlight.id) {
       seenSpotlightRef.current = spotlight.id;
       playBatch(planCueAudio(spotlight, snapshot.youSeat));
-    }
-    if (requiresManualDismiss(spotlight)) {
-      const onKey = (e: KeyboardEvent) => {
-        if (e.key === "Escape" || e.key === "Enter") {
-          playSfx("ui_click");
-          acknowledgeCue(spotlight.id);
-        }
-      };
-      window.addEventListener("keydown", onKey);
-      return () => window.removeEventListener("keydown", onKey);
     }
     const t = setTimeout(() => {
       acknowledgeCue(spotlight.id);
     }, Math.max(120, spotlight.durationMs));
     return () => clearTimeout(t);
-  }, [frame.spotlight, snapshot.youSeat, playBatch, playSfx]);
+  }, [frame.spotlight, isOwnDiceTakeover, snapshot.youSeat, playBatch]);
 
   // 严格 FIFO 消费非阻断横幅队头（UNO 爆字 / 技能发动 / 状态变更）
   useEffect(() => {
@@ -598,6 +602,8 @@ export function ArenaView({
     frame.spotlight && requiresManualDismiss(frame.spotlight) && frame.spotlight.kind === "dice_roll"
       ? frame.spotlight
       : null;
+  const hasDiceOverlay = Boolean(isOwnDiceTakeover || manualDiceSpotlight);
+  const showPenaltyDock = isPenaltyStage && !hasDiceOverlay;
   const passiveSpotlight = manualDiceSpotlight ? null : frame.spotlight;
 
   return (
@@ -773,7 +779,7 @@ export function ArenaView({
       </main>
 
       <section
-        className={`dock${isPenaltyStage ? " dock--penalty" : ""}${isColorPicking || isSwapReturn ? " dock--above-scrim" : ""}${!isMyTurn && !isPenaltyStage && !isMultiPending && !isColorPicking && !isSwapReturn ? " dock--dim" : ""}`}
+        className={`dock${showPenaltyDock ? " dock--penalty" : ""}${!hasDiceOverlay && (isColorPicking || isSwapReturn) ? " dock--above-scrim" : ""}${hasDiceOverlay || (!isMyTurn && !isPenaltyStage && !isMultiPending && !isColorPicking && !isSwapReturn) ? " dock--dim" : ""}`}
         aria-label="操作区"
       >
         <div className="float-cta">
@@ -968,8 +974,10 @@ export function ArenaView({
       <BurstOverlay
         snapshot={snapshot}
         pending={pending}
+        diceCue={manualDiceSpotlight}
         nameOf={nameOf}
         onDispatch={onDispatch}
+        onAckDiceCue={acknowledgeCue}
         onPickColor={onPickColor}
         onPickShuffleMode={onPickShuffleMode}
         onPickDeclare={onPickDeclaration}
@@ -1149,44 +1157,6 @@ export function ArenaView({
             )}
           </div>
         </div>
-      ) : null}
-
-      {manualDiceSpotlight ? (
-        <>
-          <div
-            className="focus-scrim is-open cue-dice-scrim"
-            onClick={() => {
-              playSfx("ui_click");
-              acknowledgeCue(manualDiceSpotlight.id);
-            }}
-            aria-hidden="true"
-          />
-          <div
-            className="burst-stage cue-dice-stage"
-            role="dialog"
-            aria-modal="true"
-            aria-label="掷骰结果"
-            data-testid="dice-confirm-modal"
-          >
-            <DiceStage
-              rollKey={manualDiceSpotlight.id}
-              values={manualDiceSpotlight.values}
-              sides={manualDiceSpotlight.sides}
-              caption={diceCaption(manualDiceSpotlight, nameOf)}
-            />
-            <button
-              type="button"
-              className="btn btn--gold btn--cta"
-              data-testid="dice-confirm-btn"
-              onClick={() => {
-                playSfx("ui_click");
-                acknowledgeCue(manualDiceSpotlight.id);
-              }}
-            >
-              确认
-            </button>
-          </div>
-        </>
       ) : null}
 
       {passiveSpotlight || frame.banner ? (

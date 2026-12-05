@@ -251,6 +251,10 @@ describe("planCueAudio (EventCue → 语义化音效指令)", () => {
       { id: "go1", seq: 6, kind: "game_over", winner: 0, durationMs: 800, blocking: true },
       0,
     );
+    const coWin = planCueAudio(
+      { id: "go1b", seq: 6, kind: "game_over", winner: 0, winners: [0, 2], durationMs: 800, blocking: true },
+      2,
+    );
     const lose = planCueAudio(
       { id: "go2", seq: 7, kind: "game_over", winner: 1, durationMs: 800, blocking: true },
       0,
@@ -260,6 +264,7 @@ describe("planCueAudio (EventCue → 语义化音效指令)", () => {
       0,
     );
     expect(win[0].id).toBe("result_win");
+    expect(coWin[0].id).toBe("result_win");
     expect(lose[0].id).toBe("result_lose");
     expect(draw[0].id).toBe("result_draw");
   });

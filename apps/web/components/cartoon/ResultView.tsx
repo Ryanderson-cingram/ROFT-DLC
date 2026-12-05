@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
-import type { ClientSnapshot } from "@roft/engine";
+import { winnersOf, type ClientSnapshot } from "@roft/engine";
 import { SEAT_AVATAR_GRADIENTS, skillArtBackgroundStyle } from "@roft/design-tokens";
 import { useAudio } from "@/lib/audio";
 import { AudioControl } from "./AudioControl";
@@ -28,8 +28,11 @@ export function ResultView({
   onExit,
 }: ResultViewProps) {
   const { playSfx } = useAudio();
-  const isWin = snapshot.winner === snapshot.youSeat;
-  const isDraw = snapshot.winner == null;
+  const winners = winnersOf(snapshot);
+  const winnerSet = new Set(winners);
+  const isWin = winnerSet.has(snapshot.youSeat);
+  const isDraw = winners.length === 0;
+  const isCoWin = winners.length > 1;
 
   useEffect(() => {
     playSfx({
@@ -38,13 +41,14 @@ export function ResultView({
     });
   }, [isWin, isDraw, playSfx]);
 
+  const primaryWinnerSeat = winners[0] ?? null;
   const winnerPlayer =
-    snapshot.winner != null ? snapshot.players.find((p) => p.seat === snapshot.winner) : null;
+    primaryWinnerSeat != null ? snapshot.players.find((p) => p.seat === primaryWinnerSeat) : null;
   const winnerAvatar = winnerPlayer?.skillId
     ? skillArtBackgroundStyle(winnerPlayer.skillId, "avatar")
     : null;
 
-  const title = isWin ? "大获全胜!" : isDraw ? "势均力敌" : "惜败一筹";
+  const title = isWin ? (isCoWin ? "携手同胜!" : "大获全胜!") : isDraw ? "势均力敌" : "惜败一筹";
 
   return (
     <div className="screen-shell">
@@ -75,21 +79,21 @@ export function ResultView({
             style={
               winnerAvatar ?? {
                 background:
-                  SEAT_AVATAR_GRADIENTS[(snapshot.winner ?? 0) % SEAT_AVATAR_GRADIENTS.length],
+                  SEAT_AVATAR_GRADIENTS[(primaryWinnerSeat ?? 0) % SEAT_AVATAR_GRADIENTS.length],
               }
             }
           >
             {!winnerAvatar ? (winnerPlayer ? nameOf(winnerPlayer.seat).slice(0, 1) : "平") : null}
           </div>
           <span className="medal-chip">
-            {winnerPlayer ? nameOf(winnerPlayer.seat) : "平局"}
+            {winners.length > 0 ? winners.map(nameOf).join(" · ") : "平局"}
           </span>
         </div>
 
         <div className="roster-grid">
           {snapshot.players.map((p) => {
             const avatar = p.revealed && p.skillId ? skillArtBackgroundStyle(p.skillId, "avatar") : null;
-            const winRow = p.seat === snapshot.winner;
+            const winRow = winnerSet.has(p.seat);
             return (
               <div key={p.seat} className={`roster-row${winRow ? " is-winner" : ""}`}>
                 <span

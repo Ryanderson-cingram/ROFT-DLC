@@ -752,4 +752,103 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
     expect(modal.textContent).toContain("共 2 张");
     expect(modal.querySelectorAll(".play-card").length).toBe(2);
   });
+
+  it("强袭重掷与普通掷骰确认共用同一居中弹窗，且与惩罚窗口并发时仅渲染单层遮罩并依次切换", () => {
+    const onAckCue = vi.fn();
+    const punishSnap = makeSnapshot({
+      activeWindow: {
+        id: "w-punish",
+        type: "punishStack",
+        actors: [0],
+        deadline: new Date(Date.now() + 20_000).toISOString(),
+        defaultChoice: "accept",
+        resume: "play",
+        context: {},
+      },
+      punish: {
+        total: 4,
+        segments: [{ seat: 1, draw: 4, color: "R" }],
+      },
+      legalActions: [
+        { type: "respond", seat: 0, windowId: "w-punish", choice: "accept" },
+      ],
+    });
+
+    const { container, onDispatch } = renderArena(punishSnap, {
+      onAckCue,
+      cues: [
+        {
+          id: "cue:12:1:diceRolled",
+          seq: 1,
+          roomVersion: 12,
+          kind: "dice_roll",
+          seat: 1,
+          values: [2],
+          reason: "assault-multiplier",
+          skillId: "diamond-1",
+          isTakeover: false,
+          durationMs: 1450,
+          blocking: true,
+        },
+      ],
+    });
+
+    // 1. 先展示统一屏幕中心骰子确认弹窗，仅 1 层遮罩，惩罚球与抬高手牌暂不透出
+    expect(container.querySelectorAll(".focus-scrim").length).toBe(1);
+    const confirmModal = screen.getByTestId("dice-confirm-modal");
+    expect(confirmModal.className).toContain("burst-stage");
+    expect(confirmModal.className).toContain("burst-stage--dice");
+    expect(screen.queryByTestId("penalty-total")).toBeNull();
+    expect(container.querySelector(".dock--penalty")).toBeNull();
+
+    // 2. 按 Enter 确认后（零网络请求），无缝切到惩罚叠链弹窗与抬高手牌区
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(onAckCue).toHaveBeenCalledWith("cue:12:1:diceRolled");
+    expect(onDispatch).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("dice-confirm-modal")).toBeNull();
+    expect(screen.getByTestId("penalty-total").textContent).toBe("+4");
+    expect(container.querySelector(".dock--penalty")).not.toBeNull();
+  });
+
+  it("强袭 diceTakeover 交互窗口使用同一 burst-stage--dice 居中弹窗并支持重掷/放过", () => {
+    const takeoverSnap = makeSnapshot({
+      version: 15,
+      activeWindow: {
+        id: "w-dice",
+        type: "diceTakeover",
+        actors: [0],
+        deadline: new Date(Date.now() + 20_000).toISOString(),
+        defaultChoice: "pass",
+        resume: "play",
+        context: {},
+      },
+      dice: {
+        seat: 1,
+        values: [2, 1],
+        reason: "bloodthorn",
+        skillId: "diamond-2",
+        sides: [0, 1, 2],
+        rolledAt: 15,
+      },
+      legalActions: [
+        { type: "respond", seat: 0, windowId: "w-dice", choice: "takeover" },
+        { type: "respond", seat: 0, windowId: "w-dice", choice: "pass" },
+      ],
+    });
+
+    const { container, onDispatch } = renderArena(takeoverSnap);
+    expect(container.querySelectorAll(".focus-scrim").length).toBe(1);
+    const modal = screen.getByTestId("dice-takeover-modal");
+    expect(modal.className).toContain("burst-stage");
+    expect(modal.className).toContain("burst-stage--dice");
+    expect(screen.getByTestId("dice-stage").querySelectorAll(".die-cube").length).toBe(2);
+
+    fireEvent.click(screen.getByRole("button", { name: /重掷/ }));
+    expect(onDispatch).toHaveBeenCalledWith({
+      type: "respond",
+      seat: 0,
+      windowId: "w-dice",
+      choice: "takeover",
+    });
+  });
 });

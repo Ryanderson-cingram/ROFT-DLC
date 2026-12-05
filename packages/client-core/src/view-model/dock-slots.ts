@@ -1,4 +1,4 @@
-import { loadedSkills, STATUS_REGISTRY, type Action, type ClientSnapshot } from "@roft/engine";
+import { loadedSkills, STATUS_REGISTRY, winnersOf, type Action, type ClientSnapshot } from "@roft/engine";
 import { buttonLabel, handHint, sayFor, type NameOf } from "./hud-copy.ts";
 import { costActionsOf, isAssaultPlay } from "./legal.ts";
 import { isStealSwapEffect, skillById } from "./skills.ts";
@@ -137,7 +137,7 @@ function deriveSkillDisabledReason(s: ClientSnapshot, nameOf: NameOf, yourMove: 
 export function dockSlots(s: ClientSnapshot, nameOf: NameOf): DockSlots {
   const w = s.activeWindow;
   const yourMove =
-    s.winner == null &&
+    winnersOf(s).length === 0 &&
     s.phase !== "finished" &&
     (w ? w.type !== "skillDraft" && w.actors.includes(s.youSeat) : s.currentSeat === s.youSeat);
 

@@ -1,5 +1,5 @@
 import type { Action, ClientSnapshot } from "@roft/engine";
-import { CHOICE_LABEL, choiceLabel } from "@roft/engine";
+import { CHOICE_LABEL, choiceLabel, winnersOf } from "@roft/engine";
 import { cardLabel } from "./cards.ts";
 import {
   costActionsOf,
@@ -25,7 +25,9 @@ export function sayFor(s: ClientSnapshot, nameOf: NameOf): string {
   const yourTurn = s.currentSeat === s.youSeat;
   const costActions = costActionsOf(s);
 
-  if (s.winner != null) return `${nameOf(s.winner)}赢了这一局。`;
+  const winners = winnersOf(s);
+  if (winners.length > 1) return `${winners.map(nameOf).join("、")}共同赢了这一局！`;
+  if (winners.length === 1) return `${nameOf(winners[0])}赢了这一局。`;
   if (s.phase === "finished") return "牌摸完了，两次重洗之后还是没人打完：本局平局。";
   if (w?.type === "skillDraft") return "开局：每人挑一个技能带上桌";
 
