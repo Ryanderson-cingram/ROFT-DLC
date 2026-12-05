@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { loadedSkills } from "@roft/engine";
@@ -23,7 +23,7 @@ describe("@roft/design-tokens", () => {
     }
   });
 
-  it("纯原画背景直接居中 cover 铺满，无实体卡裁切坐标", () => {
+  it("纯原画背景直接居中 cover 铺满，无实体卡裁切坐标，且已登记原画文件全部存在", () => {
     expect(skillArtBackgroundStyle("spade-1", "card")).toEqual({
       backgroundImage: 'url("/art/skills/steadfast.jpg")',
       backgroundPosition: "center",
@@ -31,12 +31,19 @@ describe("@roft/design-tokens", () => {
       backgroundRepeat: "no-repeat",
     });
     expect(skillArtBackgroundStyle("club-3", "avatar")).toEqual({
-      backgroundImage: 'url("/art/skills/duality.jpg")',
+      backgroundImage: 'url("/art/skills/nightlord.jpg")',
       backgroundPosition: "center",
       backgroundSize: "cover",
       backgroundRepeat: "no-repeat",
     });
     expect(skillArtBackgroundStyle("spade-5", "card")).toBeNull();
+
+    const artDir = resolve(import.meta.dirname, "../../../apps/web/public/art/skills");
+    for (const vis of Object.values(SKILL_VISUALS)) {
+      if (vis.artFile) {
+        expect(existsSync(resolve(artDir, vis.artFile)), `缺少原画文件: ${vis.artFile}`).toBe(true);
+      }
+    }
   });
 
   it("静态环境与方向光环 SVG Data URI 合法且可用于双端 Image/CSS", () => {
