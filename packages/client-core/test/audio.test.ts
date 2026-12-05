@@ -8,6 +8,7 @@ import {
   MAX_STAGGER_HITS,
   PERSPECTIVE_GAIN,
   planCueAudio,
+  planEmoteAudio,
   planEventCues,
   planExtraEventAudio,
   punishPitchForTotal,
@@ -307,5 +308,12 @@ describe("planExtraEventAudio (补充事件流与 EventCue 严格互斥)", () =>
       "bard_switch",
       "achievement_unlock",
     ]);
+  });
+
+  it("planEmoteAudio 为 4 个预设表情映射专属音效并区分己方/对手音量", () => {
+    expect(planEmoteAudio("nice", 0, 0)).toEqual({ id: "emote_nice", gain: 0.92 });
+    expect(planEmoteAudio("smug", 1, 0)).toEqual({ id: "emote_smug", gain: PERSPECTIVE_GAIN.opponent });
+    expect(planEmoteAudio("shock", 2, 0)).toEqual({ id: "emote_shock", gain: PERSPECTIVE_GAIN.opponent });
+    expect(planEmoteAudio("boo", 0, 0)).toEqual({ id: "emote_boo", gain: 0.92 });
   });
 });

@@ -2,10 +2,12 @@ import { randomBytes } from "node:crypto";
 import { askDeepSeek, botKey, runBotTurn } from "@roft/bot";
 import { applyAction, projectView, topWindow, windowIdOf, type Action } from "@roft/engine";
 import {
+  isEmoteId,
   projectEventsForSeat,
   serializeMessage,
   type ActionAckErrorCode,
   type ClientEvent,
+  type EmoteId,
   type RoomMember,
   type RoomMetaOp,
   type ServerMessage,
@@ -47,6 +49,9 @@ const DEFAULT_MAX_BOT_CALLS = 300;
 const TIMEOUT_LEEWAY_MS = 25;
 const MAX_HOT_EVENTS = 120;
 const MAX_IDEMPOTENCY_CACHE = 256;
+const EMOTE_COOLDOWN_MS = 2500;
+const EMOTE_WINDOW_MS = 30_000;
+const EMOTE_WINDOW_MAX = 6;
 
 /**
  * 单个房间的权威协调器（In-Memory Authoritative Room Actor）。
@@ -75,6 +80,8 @@ export class RoomActor {
   private persistedVersion: number;
   private readonly conns = new Map<string, RoomConnection>();
   private readonly idempotencyCache = new Map<string, number>();
+  private readonly emoteHistoryBySeat = new Map<number, number[]>();
+  private emoteSeq = 0;
   private localBotClaimedVersion = -1;
   private localBotCalls = 0;
   private queue: Promise<void> = Promise.resolve();
@@ -129,6 +136,43 @@ export class RoomActor {
 
   hasUser(userId: string): boolean {
     return this.record.members.some((m) => m.userId === userId);
+  }
+
+  /**
+   * 瞬态快捷表情旁路信道：
+   * - 不进入 `this.queue`、不修改 `GameState` / `version`、不写 `RoomPersistQueue`；
+   * - 严格校验开局态（`status === "playing"`）、在座成员、白名单枚举与服务端权威限频（2.5s CD + 30s 最多 6 次）。
+   */
+  sendEmote(userId: string, emoteId: EmoteId): boolean {
+    if (this.disposed) return false;
+    if (this.record.info.status !== "playing") return false;
+    if (!isEmoteId(emoteId)) return false;
+
+    const member = this.record.members.find((m) => m.userId === userId && !m.isBot);
+    if (!member) return false;
+
+    const now = this.nowMs();
+    const cutoff = now - EMOTE_WINDOW_MS;
+    const prev = this.emoteHistoryBySeat.get(member.seat) ?? [];
+    const recent = prev.filter((ts) => ts > cutoff);
+    const last = recent.at(-1);
+    if ((last !== undefined && now - last < EMOTE_COOLDOWN_MS) || recent.length >= EMOTE_WINDOW_MAX) {
+      this.emoteHistoryBySeat.set(member.seat, recent);
+      return false;
+    }
+
+    recent.push(now);
+    this.emoteHistoryBySeat.set(member.seat, recent);
+    this.emoteSeq += 1;
+    this.broadcastAll({
+      type: "room.emote",
+      roomId: this.roomId,
+      seat: member.seat,
+      emoteId,
+      seq: this.emoteSeq,
+      sentAt: now,
+    });
+    return true;
   }
 
   /** 将所有状态变更串行化到本房间单队列，避免并发内存竞态。 */

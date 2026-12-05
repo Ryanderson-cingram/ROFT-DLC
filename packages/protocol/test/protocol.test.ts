@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  EMOTE_IDS,
   isClientIdempotencyKey,
+  isEmoteId,
   parseClientMessage,
   projectEventsForSeat,
   serializeMessage,
@@ -56,5 +58,17 @@ describe("protocol codec", () => {
   it("serializeMessage 与 parseClientMessage 往返一致", () => {
     const raw = serializeMessage({ type: "ping", ts: 12345 });
     expect(parseClientMessage(raw)).toEqual({ type: "ping", ts: 12345 });
+  });
+
+  it("room.emote 仅放行白名单 4 个预设表情，拦截未知或任意文本", () => {
+    expect(EMOTE_IDS).toEqual(["nice", "smug", "shock", "boo"]);
+    for (const id of EMOTE_IDS) {
+      expect(isEmoteId(id)).toBe(true);
+      const raw = serializeMessage({ type: "room.emote", emoteId: id });
+      expect(parseClientMessage(raw)).toEqual({ type: "room.emote", emoteId: id });
+    }
+    expect(isEmoteId("cry")).toBe(false);
+    expect(parseClientMessage(JSON.stringify({ type: "room.emote", emoteId: "custom_spam" }))).toBeNull();
+    expect(parseClientMessage(JSON.stringify({ type: "room.emote", emoteId: 123 }))).toBeNull();
   });
 });

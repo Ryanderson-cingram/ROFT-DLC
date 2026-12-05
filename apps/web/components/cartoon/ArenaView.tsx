@@ -11,7 +11,7 @@ import {
   type ShuffleChoice,
   type SkillBehavior,
 } from "@roft/engine";
-import type { ClientEvent, RoomMember } from "@roft/protocol";
+import type { ClientEvent, EmoteId, RoomMember } from "@roft/protocol";
 import {
   buildLogLines,
   buttonLabel,
@@ -24,6 +24,7 @@ import {
   isAssaultPlay,
   isSkillBoostPlay,
   planCueAudio,
+  planEmoteAudio,
   planExtraEventAudio,
   playableIds,
   requiresManualDismiss,
@@ -35,12 +36,20 @@ import {
   type EventCue,
   type HandDelta,
   type PendingInput,
+  type SeatEmote,
 } from "@roft/client-core";
-import { ARENA_ORBIT_SVG_URI, skillArtBackgroundStyle, skillVisualOf, UNO_COLORS } from "@roft/design-tokens";
+import {
+  ARENA_ORBIT_SVG_URI,
+  EMOTE_CONFIG,
+  skillArtBackgroundStyle,
+  skillVisualOf,
+  UNO_COLORS,
+} from "@roft/design-tokens";
 import { useAudio } from "@/lib/audio";
 import { AudioControl } from "./AudioControl";
 import { BurstOverlay } from "./BurstOverlay";
 import { DraftModal } from "./DraftModal";
+import { EmoteControl } from "./EmoteControl";
 import { EnvBackdrop } from "./EnvBackdrop";
 import { HandRail } from "./HandRail";
 import { NakedSkillPopup, type StatusBadgeItem } from "./NakedSkillPopup";
@@ -66,9 +75,11 @@ export interface ArenaViewProps {
   inFlightAction?: Action | null;
   cues: EventCue[];
   handDelta?: HandDelta;
+  lastEmote?: SeatEmote | null;
   error: ChannelError | null;
   connectionText?: string;
   onExit: () => void;
+  onSendEmote?: (emoteId: EmoteId) => void;
   onDispatch: (action: Action) => void;
   onPlayCards: (cards: Card[], opts?: { mode?: ShuffleChoice; modifiers?: SkillBehavior[] }) => void;
   onStartPickMany: () => void;
@@ -99,9 +110,11 @@ export function ArenaView({
   inFlightAction = null,
   cues,
   handDelta,
+  lastEmote = null,
   error,
   connectionText,
   onExit,
+  onSendEmote,
   onDispatch,
   onPlayCards,
   onStartPickMany,
@@ -129,10 +142,15 @@ export function ArenaView({
   const [shaking, setShaking] = useState(false);
   const [hintText, setHintText] = useState<string | null>(null);
   const [localAckedIds, setLocalAckedIds] = useState<Set<string>>(() => new Set());
+  const [activeEmotes, setActiveEmotes] = useState<Record<number, SeatEmote>>({});
+  const [emotesMuted, setEmotesMuted] = useState(false);
+  const [emoteTrayOpen, setEmoteTrayOpen] = useState(false);
   const prevDirRef = useRef(snapshot.direction);
   const seenSpotlightRef = useRef<string | null>(null);
   const seenBannerRef = useRef<string | null>(null);
   const seenAmbientRef = useRef<Set<string>>(new Set());
+  const seenEmoteSeqRef = useRef<number>(lastEmote?.seq ?? 0);
+  const emoteTimersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
   const lastSeenEventSeqRef = useRef<number>(events.length > 0 ? events[events.length - 1].seq : 0);
   const prevIsMyTurnRef = useRef<boolean>(snapshot.currentSeat === snapshot.youSeat && !snapshot.activeWindow);
   const ambientTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
@@ -426,11 +444,68 @@ export function ArenaView({
     if (cmds.length > 0) playBatch(cmds);
   }, [events, snapshot.youSeat, playBatch]);
 
+  // 读取本地表情静音偏好（客户端 mount 后同步，避免 SSR 水合不一致）
+  useEffect(() => {
+    try {
+      if (window.localStorage.getItem("roft:emotesMuted") === "1") {
+        setEmotesMuted(true);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleEmotesMuted = useCallback(() => {
+    setEmotesMuted((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem("roft:emotesMuted", next ? "1" : "0");
+      } catch {
+        // ignore storage errors
+      }
+      if (next) {
+        setActiveEmotes((curr) => {
+          const own = curr[snapshot.youSeat];
+          return own ? { [snapshot.youSeat]: own } : {};
+        });
+      }
+      showHint(next ? "已屏蔽对手表情" : "已开启对手表情");
+      return next;
+    });
+  }, [snapshot.youSeat, showHint]);
+
+  // 消费服务端广播的瞬态表情：按 seat 单槽替换 2.4s，并播放对应短音效
+  useEffect(() => {
+    if (!lastEmote || lastEmote.seq === seenEmoteSeqRef.current) return;
+    seenEmoteSeqRef.current = lastEmote.seq;
+    if (emotesMuted && lastEmote.seat !== snapshot.youSeat) return;
+
+    const prevTimer = emoteTimersRef.current.get(lastEmote.seat);
+    if (prevTimer) clearTimeout(prevTimer);
+
+    setActiveEmotes((curr) => ({ ...curr, [lastEmote.seat]: lastEmote }));
+    playSfx(planEmoteAudio(lastEmote.emoteId, lastEmote.seat, snapshot.youSeat));
+
+    const timer = setTimeout(() => {
+      emoteTimersRef.current.delete(lastEmote.seat);
+      setActiveEmotes((curr) => {
+        if (curr[lastEmote.seat]?.seq !== lastEmote.seq) return curr;
+        const copy = { ...curr };
+        delete copy[lastEmote.seat];
+        return copy;
+      });
+    }, EMOTE_CONFIG.displayDurationMs);
+    emoteTimersRef.current.set(lastEmote.seat, timer);
+  }, [lastEmote, emotesMuted, snapshot.youSeat, playSfx]);
+
   useEffect(() => {
     const ambientTimers = ambientTimersRef.current;
+    const emoteTimers = emoteTimersRef.current;
     return () => {
       for (const t of ambientTimers) clearTimeout(t);
       ambientTimers.clear();
+      for (const t of emoteTimers.values()) clearTimeout(t);
+      emoteTimers.clear();
       if (freshTimerRef.current) clearTimeout(freshTimerRef.current);
       if (flyTimerRef.current) clearTimeout(flyTimerRef.current);
       if (discardTimerRef.current) clearTimeout(discardTimerRef.current);
@@ -551,6 +626,8 @@ export function ArenaView({
     activeW?.type === "punishStack" && activeW.actors.includes(snapshot.youSeat),
   );
   const isMyTurn = snapshot.currentSeat === snapshot.youSeat && !activeW;
+  const isWaitingSelf = isMyTurn || isPenaltyStage || isSwapReturn || isHandWindow;
+  const canDraw = Boolean(drawAction);
   const mustDraw = Boolean(
     isMyTurn && drawAction && handPlayableSet.size === 0 && !endTurnAction && !isMultiPending && !pending,
   );
@@ -687,6 +764,7 @@ export function ArenaView({
               isActing={oppActing}
               isDimmed={!oppActing && !isMyTurn && !isPenaltyStage}
               canCatchUno={Boolean(catchAct)}
+              activeEmote={activeEmotes[opp.seat] ?? null}
               onInspect={() => setInspectSeat(opp.seat)}
               onCatchUno={() => catchAct && onDispatch(catchAct)}
             />
@@ -696,7 +774,7 @@ export function ArenaView({
         <div className="center-arena">
           <button
             type="button"
-            className={`draw-pile-btn${mustDraw ? " is-urgent" : ""}`}
+            className={`draw-pile-btn${canDraw ? " is-drawable" : ""}${mustDraw ? " is-urgent" : ""}`}
             disabled={!drawAction}
             onClick={() => drawAction && onDispatch(drawAction)}
             aria-label={
@@ -711,7 +789,12 @@ export function ArenaView({
                 <span className="draw-ring" aria-hidden="true" />
                 <span className="draw-ring draw-ring--delay" aria-hidden="true" />
               </>
+            ) : canDraw ? (
+              <span className="draw-ring draw-ring--soft" aria-hidden="true" />
             ) : null}
+            <span className="draw-pile-tag" aria-hidden="true">
+              摸牌
+            </span>
             <UnoCard back />
             <span className="pile-badge">{snapshot.drawPileCount}</span>
             {drawFly ? (
@@ -778,8 +861,12 @@ export function ArenaView({
         </div>
       </main>
 
+      {isWaitingSelf && !hasDiceOverlay ? (
+        <div className="turn-bottom-glow" data-testid="turn-bottom-glow" aria-hidden="true" />
+      ) : null}
+
       <section
-        className={`dock${showPenaltyDock ? " dock--penalty" : ""}${!hasDiceOverlay && (isColorPicking || isSwapReturn) ? " dock--above-scrim" : ""}${hasDiceOverlay || (!isMyTurn && !isPenaltyStage && !isMultiPending && !isColorPicking && !isSwapReturn) ? " dock--dim" : ""}`}
+        className={`dock${showPenaltyDock ? " dock--penalty" : ""}${!hasDiceOverlay && (isColorPicking || isSwapReturn) ? " dock--above-scrim" : ""}${emoteTrayOpen || Boolean(activeEmotes[snapshot.youSeat]) ? " has-emote-ui" : ""}${hasDiceOverlay || (!isMyTurn && !isPenaltyStage && !isMultiPending && !isColorPicking && !isSwapReturn) ? " dock--dim" : ""}`}
         aria-label="操作区"
       >
         <div className="float-cta">
@@ -936,6 +1023,8 @@ export function ArenaView({
             snapshot={snapshot}
             name={nameOf(youPlayer.seat)}
             skillSlot={slots.skill}
+            isMyTurn={isWaitingSelf}
+            activeEmote={activeEmotes[youPlayer.seat] ?? null}
             onInspectSelf={() => setInspectSeat(youPlayer.seat)}
             onDispatchSkill={onDispatch}
             onOpenSkillOptions={() => {
@@ -957,6 +1046,12 @@ export function ArenaView({
           />
 
           <div className="uno-col">
+            <EmoteControl
+              muted={emotesMuted}
+              onToggleMute={toggleEmotesMuted}
+              onSendEmote={(id) => onSendEmote?.(id)}
+              onOpenChange={setEmoteTrayOpen}
+            />
             <button
               type="button"
               className="action-orb-red uno-btn"

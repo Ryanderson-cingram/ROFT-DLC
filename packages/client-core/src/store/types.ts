@@ -1,9 +1,17 @@
 import type { Action, Card, ClientSnapshot, ShuffleChoice, SkillBehavior } from "@roft/engine";
-import type { ClientEvent, RoomInfo, RoomMember, RoomMetaOp } from "@roft/protocol";
+import type { ClientEvent, EmoteId, RoomInfo, RoomMember, RoomMetaOp } from "@roft/protocol";
 import type { EventCue } from "../motion/event-cues.ts";
 import type { ConnectionState } from "../transport/types.ts";
 import type { HandDelta } from "../view-model/cards.ts";
 import type { RespondAction } from "../view-model/legal.ts";
+
+/** 瞬态表情广播载荷（不进事件日志、不进快照持久化，仅驱动座位气泡与轻音效）。 */
+export interface SeatEmote {
+  readonly seat: number;
+  readonly emoteId: EmoteId;
+  readonly seq: number;
+  readonly sentAt: number;
+}
 
 export interface ChannelError {
   text: string;
@@ -56,6 +64,8 @@ export interface GameStoreState {
   inFlightAction: Action | null;
   /** 正在飞向服务端的房间元操作（添加/请离 AI、准备、开局、重开），供 UI 展示精确 loading 与防连点。 */
   pendingMetaOp: RoomMetaOp | null;
+  /** 最近一次收到的瞬态表情广播（UI 按 `seq` 去重并按座位单槽展示 2.4s）。 */
+  lastEmote: SeatEmote | null;
   error: ChannelError | null;
   roomClosedReason: string | null;
   submitting: boolean;

@@ -1,5 +1,11 @@
 import type { Action } from "@roft/engine";
-import type { ClientEvent, ClientMessage, ServerMessage, StoredRoomEvent } from "./types.ts";
+import { EMOTE_IDS, type ClientEvent, type ClientMessage, type EmoteId, type ServerMessage, type StoredRoomEvent } from "./types.ts";
+
+const EMOTE_ID_SET: ReadonlySet<string> = new Set(EMOTE_IDS);
+
+export function isEmoteId(v: unknown): v is EmoteId {
+  return typeof v === "string" && EMOTE_ID_SET.has(v);
+}
 
 /** 服务端保留的幂等键前缀：客户端不可使用，防伪造 AI 或系统超时键。 */
 export const RESERVED_KEY_PREFIXES = ["bot:", "sys:"] as const;
@@ -119,6 +125,11 @@ export function parseClientMessage(raw: string): ClientMessage | null {
         ...(parsed.beforeSeq !== undefined ? { beforeSeq: parsed.beforeSeq as number } : {}),
         ...(parsed.limit !== undefined ? { limit: parsed.limit as number } : {}),
       };
+    }
+
+    case "room.emote": {
+      if (!isEmoteId(parsed.emoteId)) return null;
+      return { type: "room.emote", emoteId: parsed.emoteId };
     }
 
     case "ping": {

@@ -1,8 +1,9 @@
 "use client";
 
 import type { Action, ClientSnapshot, SnapshotPlayer } from "@roft/engine";
-import { hasPlayerStatus, skillById, type Slot } from "@roft/client-core";
+import { hasPlayerStatus, skillById, type SeatEmote, type Slot } from "@roft/client-core";
 import { SEAT_AVATAR_GRADIENTS, skillArtBackgroundStyle } from "@roft/design-tokens";
+import { EmoteBubble } from "./EmoteBubble";
 import { extractPlayerStatuses } from "./OpponentPlate";
 
 export interface SelfProfileDockProps {
@@ -10,6 +11,9 @@ export interface SelfProfileDockProps {
   snapshot?: ClientSnapshot;
   name: string;
   skillSlot: Slot;
+  /** 是否正在等待己方操作（激活呼吸金光、旋转回合环与「你的回合」徽标）。 */
+  isMyTurn?: boolean;
+  activeEmote?: SeatEmote | null;
   onInspectSelf: () => void;
   onDispatchSkill: (action: Action) => void;
   /** 多选项主动技能（吟游 4 曲 / 影歌攒魂或跳过 / 司夜选目标等）打开统一居中 Popup 弹窗。 */
@@ -29,6 +33,8 @@ export function SelfProfileDock({
   snapshot,
   name,
   skillSlot,
+  isMyTurn = false,
+  activeEmote = null,
   onInspectSelf,
   onDispatchSkill,
   onOpenSkillOptions,
@@ -63,7 +69,11 @@ export function SelfProfileDock({
         : "发动";
 
   return (
-    <div className={`self-col${sealed ? " is-sealed" : ""}`} data-testid="self-profile-dock">
+    <div
+      className={`self-col${sealed ? " is-sealed" : ""}${isMyTurn ? " is-my-turn" : ""}`}
+      data-testid="self-profile-dock"
+    >
+      {activeEmote ? <EmoteBubble emote={activeEmote} placement="self" /> : null}
       <button
         type="button"
         className="self-plate"
@@ -71,6 +81,7 @@ export function SelfProfileDock({
         aria-label={`查看我的技能 ${skill?.name ?? ""}`}
       >
         <span className="self-avatar-wrap">
+          <span className="turn-ring" aria-hidden="true" />
           <span
             className="avatar"
             style={

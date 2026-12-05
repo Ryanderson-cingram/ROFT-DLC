@@ -516,6 +516,7 @@ body[data-dir="-1"] .arena-orbit-flip { transform: scaleX(-1); transform-origin:
 
 /* 对手一体名牌框 */
 .opp { position: absolute; z-index: 3; display: flex; flex-direction: column; align-items: center; gap: 4px; transition: transform 260ms var(--ease-pop), opacity 220ms ease; }
+.opp.has-emote { z-index: 11; }
 .opp--north { top: 3%; left: 50%; transform: translateX(-50%); }
 .opp--west  { top: 34%; left: 1.5%; }
 .opp--east  { top: 34%; right: 1.5%; }
@@ -541,9 +542,9 @@ body[data-scene="wait"] .opp--north.is-acting { transform: translateX(-50%) scal
 .opp.is-acting .player-plate { border-color: var(--gold); box-shadow: 0 0 0 2px #8a4a18, 0 0 22px rgba(255, 224, 120, 0.85), 0 4px 0 #120b29; }
 .player-plate.is-sealed { border-color: rgba(255, 92, 120, 0.85); }
 
-.plate-avatar { position: relative; flex: none; }
+.plate-avatar { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; line-height: 0; }
 .plate-avatar .avatar { width: 42px; }
-.turn-ring { position: absolute; inset: -4px; border-radius: 50%; border: 3px solid transparent; border-top-color: var(--gold); border-right-color: var(--gold); opacity: 0; pointer-events: none; }
+.turn-ring { position: absolute; inset: -4px; box-sizing: border-box; border-radius: 50%; border: 3px solid transparent; border-top-color: var(--gold); border-right-color: var(--gold); opacity: 0; pointer-events: none; transform-origin: center center; }
 .opp.is-acting .turn-ring { opacity: 1; animation: spin-ring 1.5s linear infinite; }
 @keyframes spin-ring { to { transform: rotate(360deg); } }
 
@@ -626,11 +627,23 @@ body[data-scene="wait"] .opp--north.is-acting { transform: translateX(-50%) scal
 .center-stage { position: absolute; z-index: 4; top: 52%; left: 50%; transform: translate(-50%, -44%); display: flex; align-items: center; gap: clamp(14px, 4vw, 28px); }
 .draw-pile-btn { position: relative; display: grid; place-items: center; transition: transform var(--dur-fast) var(--ease-pop), opacity 200ms ease; }
 .draw-pile-btn::before { content: ""; position: absolute; inset: 4px -4px -5px 4px; border-radius: 10px; border: 2px solid #1b1230; background: repeating-linear-gradient(#ded6f0 0 3px, #7b699e 3px 5px); }
-.draw-pile-btn .play-card { --cw: clamp(50px, 12vw, 66px); }
-body[data-scene="turn"] .draw-pile-btn { animation: draw-breathe 2.2s ease-in-out infinite; }
-body[data-scene="turn"] .draw-pile-btn:active { transform: scale(0.92); }
-body[data-scene="wait"] .draw-pile-btn, body[data-scene="penalty"] .draw-pile-btn, body[data-scene="dice"] .draw-pile-btn { opacity: 0.38; pointer-events: none; }
-@keyframes draw-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.draw-pile-btn .play-card { --cw: clamp(50px, 12vw, 66px); transition: box-shadow 220ms ease; }
+.draw-pile-btn.is-drawable { animation: draw-ready-breathe 1.85s ease-in-out infinite; }
+.draw-pile-btn.is-drawable .play-card { box-shadow: 0 0 0 2.5px rgba(255, 224, 120, 0.9), 0 0 22px rgba(255, 216, 102, 0.58), 0 5px 0 #1c0f30; }
+.draw-pile-btn.is-drawable:active { transform: scale(0.92); }
+.draw-ring { position: absolute; top: -8px; right: -8px; bottom: -8px; left: -8px; border-radius: 16px; border: 2.5px solid var(--gold-hi); pointer-events: none; opacity: 0; }
+.draw-pile-btn.is-drawable .draw-ring--soft { animation: draw-soft-ripple 1.85s ease-out infinite; }
+.draw-pile-tag { position: absolute; top: -11px; left: 50%; transform: translateX(-50%); z-index: 3; padding: 1px 8px; border-radius: 999px; border: 1.5px solid rgba(255, 232, 168, 0.85); background: linear-gradient(180deg, #ffe98a, #f2b430); color: #2b153c; font-size: 9.5px; font-weight: 950; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 0 #1a0d30; opacity: 0; transition: opacity 180ms ease; }
+.draw-pile-btn.is-drawable .draw-pile-tag { opacity: 1; }
+body[data-scene="wait"] .draw-pile-btn, body[data-scene="penalty"] .draw-pile-btn, body[data-scene="dice"] .draw-pile-btn { opacity: 0.38; pointer-events: none; animation: none; }
+@keyframes draw-ready-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-6px) scale(1.04); }
+}
+@keyframes draw-soft-ripple {
+  0% { transform: scale(0.94); opacity: 0.62; }
+  100% { transform: scale(1.28); opacity: 0; }
+}
 
 .pile-badge { position: absolute; right: -7px; bottom: -5px; z-index: 2; min-width: 24px; height: 22px; padding: 0 5px; display: grid; place-items: center; border-radius: 8px; border: 2px solid #241338; background: var(--gold-hi); color: var(--ink-dark); font: 950 11px/1 var(--num); }
 .top-pile-btn { position: relative; display: grid; place-items: center; }
@@ -694,8 +707,14 @@ body.has-wheel .color-wheel { opacity: 1; pointer-events: auto; transform: trans
   transition: transform 280ms var(--ease-pop), opacity 240ms ease;
 }
 body[data-scene="penalty"] .dock { z-index: 20; }
-body[data-scene="wait"] .dock { transform: translateY(20px); opacity: 0.48; }
-body[data-scene="dice"] .dock { transform: translateY(26px); opacity: 0.25; pointer-events: none; }
+.dock.has-emote-ui { z-index: 14; }
+body[data-scene="wait"] .dock .self-col,
+body[data-scene="wait"] .dock .hand-rail,
+body[data-scene="wait"] .dock .uno-btn { opacity: 0.52; transition: opacity 240ms ease, transform 280ms var(--ease-pop); }
+body[data-scene="wait"] .dock .hand-rail { transform: translateY(14px); }
+body[data-scene="dice"] .dock .self-col,
+body[data-scene="dice"] .dock .hand-rail,
+body[data-scene="dice"] .dock .uno-btn { opacity: 0.25; pointer-events: none; transform: translateY(18px); }
 
 .float-cta {
   min-height: 38px;
@@ -716,6 +735,7 @@ body[data-scene="dice"] .dock { transform: translateY(26px); opacity: 0.25; poin
 
 /* 左侧：己方 Profile + 技能 + 外露发动按钮 */
 .self-col {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -737,9 +757,41 @@ body[data-scene="dice"] .dock { transform: translateY(26px); opacity: 0.25; poin
   transition: transform var(--dur-fast) var(--ease-pop);
 }
 .self-plate:active { transform: scale(0.95); }
+.self-col.is-my-turn .turn-ring { opacity: 1; animation: spin-ring 1.5s linear infinite; }
+/* 轮到己方时的底部暖金渐变呼吸光晕（零文字遮挡，余光清晰） */
+.turn-bottom-glow {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  height: 180px;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse 82% 95% at 50% 100%, rgba(255, 218, 108, 0.42) 0%, rgba(255, 174, 62, 0.2) 42%, rgba(255, 174, 62, 0) 76%);
+  transition: opacity 260ms ease;
+}
+.turn-bottom-glow::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, rgba(255, 216, 102, 0) 5%, rgba(255, 236, 150, 0.92) 50%, rgba(255, 216, 102, 0) 95%);
+}
+body[data-scene="turn"] .turn-bottom-glow,
+body[data-scene="multi"] .turn-bottom-glow {
+  opacity: 1;
+  animation: turn-bottom-breathe 2.1s ease-in-out infinite;
+}
+@keyframes turn-bottom-breathe {
+  0%, 100% { opacity: 0.52; transform: scaleY(0.92); transform-origin: bottom center; }
+  50% { opacity: 1; transform: scaleY(1.08); transform-origin: bottom center; }
+}
 .self-col.is-sealed .self-plate { border-color: var(--danger); }
 
-.self-avatar-wrap { position: relative; flex: none; }
+.self-avatar-wrap { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; line-height: 0; }
 .self-avatar-wrap .avatar { width: 38px; border-color: var(--gold); }
 .self-lock-mask {
   display: none;
@@ -844,7 +896,263 @@ body[data-scene="dice"] .dock { transform: translateY(26px); opacity: 0.25; poin
 }
 .pick-index { position: absolute; top: -10px; right: -6px; z-index: 4; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--gold-edge); background: var(--gold); color: var(--ink-dark); font: 950 12px/1 var(--num); }
 
-.uno-col { display: grid; place-items: end center; padding-bottom: 8px; }
+.uno-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+/* ==========================================================================
+   快捷表情系统（v4：4 预设 Fluent-Color 风格表情 + 座位方向气泡 + 冷却/静音）
+   ========================================================================== */
+.emote-trigger-wrap {
+  position: relative;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.emote-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 216, 102, 0.85);
+  background: linear-gradient(155deg, #533696, #241650);
+  box-shadow: 0 3px 0 #140b24, 0 6px 14px rgba(0, 0, 0, 0.45);
+  transition: transform var(--dur-fast) var(--ease-pop), filter var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+.emote-btn:hover { filter: brightness(1.1); transform: translateY(-1px); }
+.emote-btn:active { transform: translateY(2px) scale(0.92); }
+.emote-btn.is-open {
+  border-color: var(--gold-hi);
+  box-shadow: 0 0 0 2px rgba(255, 216, 102, 0.45), 0 3px 0 #140b24, 0 0 18px rgba(255, 216, 102, 0.5);
+}
+.emote-btn.is-cooling {
+  filter: saturate(0.45) brightness(0.76);
+  cursor: not-allowed;
+}
+.emote-btn.is-muted::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--danger);
+  border: 2px solid #1b1138;
+}
+.emote-btn-svg { width: 24px; height: 24px; display: block; }
+.emote-cd-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(16, 10, 36, 0.78);
+  color: var(--gold-hi);
+  font: 950 13px/1 var(--num);
+}
+.emote-cd-badge[hidden] { display: none; }
+
+/* 4 槽表情面板：在按钮上方偏左弹出，防裁切 */
+.emote-tray {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 20px;
+  border: 2.5px solid #cba8f5;
+  background: linear-gradient(155deg, rgba(60, 38, 109, 0.98), rgba(24, 16, 52, 0.98));
+  box-shadow: 0 5px 0 #110926, 0 14px 32px rgba(0, 0, 0, 0.72);
+  transform-origin: bottom right;
+  animation: emote-tray-pop 200ms var(--ease-pop);
+}
+.emote-tray[hidden] { display: none; }
+@keyframes emote-tray-pop {
+  from { opacity: 0; transform: translateY(10px) scale(0.84); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.emote-tray-grid {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.emote-slot-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 54px;
+  padding: 5px 4px 4px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 240, 200, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  transition: transform 160ms var(--ease-pop), background 140ms ease, border-color 140ms ease;
+}
+.emote-slot-btn:hover {
+  background: rgba(255, 216, 102, 0.18);
+  border-color: rgba(255, 216, 102, 0.65);
+  transform: translateY(-3px) scale(1.06);
+}
+.emote-slot-btn:active { transform: scale(0.92); }
+.emote-slot-icon { width: 34px; height: 34px; display: block; }
+.emote-slot-label { font-size: 11px; font-weight: 900; color: var(--ink-light); line-height: 1.1; white-space: nowrap; }
+
+.emote-tray-divider {
+  width: 1.5px;
+  height: 36px;
+  background: rgba(203, 168, 245, 0.28);
+  border-radius: 2px;
+}
+
+.emote-mute-btn {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(203, 168, 245, 0.3);
+  background: rgba(16, 10, 38, 0.58);
+  color: var(--ink-light);
+  transition: transform 140ms var(--ease-pop), background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.emote-mute-btn:hover { border-color: rgba(255, 216, 102, 0.65); color: var(--gold-hi); }
+.emote-mute-btn:active { transform: scale(0.92); }
+.emote-mute-btn.is-muted {
+  border-color: rgba(255, 92, 120, 0.85);
+  background: rgba(165, 28, 62, 0.62);
+  color: #ffdce3;
+}
+.emote-mute-svg { width: 20px; height: 20px; display: block; }
+.emote-mute-btn .mute-wave-off { display: none; }
+.emote-mute-btn.is-muted .mute-wave-on { display: none; }
+.emote-mute-btn.is-muted .mute-wave-off { display: inline; }
+
+/* 座位表情气泡：奶油底 + 深紫粗描边 + 方向尾尖（z-index: 11，不遮拦截弹层） */
+.emote-anchor {
+  position: absolute;
+  z-index: 11;
+  pointer-events: none;
+}
+.emote-anchor--north {
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.emote-anchor--west {
+  top: 2px;
+  left: calc(100% + 10px);
+}
+.emote-anchor--east {
+  top: 2px;
+  right: calc(100% + 10px);
+}
+.emote-anchor--self {
+  bottom: calc(100% + 8px);
+  left: 6px;
+}
+
+.emote-bubble {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px 6px 8px;
+  border-radius: 18px;
+  border: 3px solid #241338;
+  background: linear-gradient(180deg, #fffdf6, #fff2d6);
+  box-shadow: 0 4px 0 #1c0f30, 0 10px 24px rgba(0, 0, 0, 0.48);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: emote-bubble-in 320ms var(--ease-pop) both;
+}
+.emote-bubble.is-leaving {
+  animation: emote-bubble-out 220ms ease forwards;
+}
+
+.emote-bubble::after {
+  content: "";
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  background: #fff8e8;
+  border-right: 3px solid #241338;
+  border-bottom: 3px solid #241338;
+}
+.emote-anchor--north .emote-bubble::after {
+  top: -7px;
+  left: 50%;
+  margin-left: -6px;
+  background: #fffdf6;
+  transform: rotate(225deg);
+}
+.emote-anchor--west .emote-bubble::after {
+  left: -7px;
+  top: 50%;
+  margin-top: -6px;
+  transform: rotate(135deg);
+}
+.emote-anchor--east .emote-bubble::after {
+  right: -7px;
+  top: 50%;
+  margin-top: -6px;
+  transform: rotate(-45deg);
+}
+.emote-anchor--self .emote-bubble::after {
+  bottom: -7px;
+  left: 22px;
+  background: #fff2d6;
+  transform: rotate(45deg);
+}
+
+.emote-bubble-icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  display: block;
+  animation: emote-wobble 560ms ease-in-out 240ms;
+}
+.emote-bubble-text {
+  font-size: 13px;
+  font-weight: 950;
+  color: #2c1545;
+  letter-spacing: 0.02em;
+}
+
+@keyframes emote-bubble-in {
+  0% { opacity: 0; transform: scale(0.45) translateY(8px); }
+  68% { opacity: 1; transform: scale(1.08) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes emote-bubble-out {
+  from { opacity: 1; transform: scale(1) translateY(0); }
+  to { opacity: 0; transform: scale(0.84) translateY(-6px); }
+}
+@keyframes emote-wobble {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-10deg) scale(1.08); }
+  55% { transform: rotate(9deg) scale(1.06); }
+  80% { transform: rotate(-4deg) scale(1.02); }
+}
 
 /* ==========================================================================
    裸卡直出 Popup & 常规受控弹层
@@ -918,6 +1226,15 @@ body[data-result="loss"] .medal-chip, body[data-result="draw"] .medal-chip { bac
   .plate-skill { font-size: 10px; }
   .catch-orb { width: 46px; height: 46px; font-size: 19px; left: calc(100% + 6px); }
   .uno-btn { width: 52px; height: 52px; font-size: 15px; }
+  .emote-btn { width: 38px; height: 38px; }
+  .emote-btn-svg { width: 21px; height: 21px; }
+  .emote-tray { padding: 6px 7px; gap: 4px; }
+  .emote-slot-btn { width: 46px; padding: 4px 2px 3px; }
+  .emote-slot-icon { width: 28px; height: 28px; }
+  .emote-slot-label { font-size: 10px; }
+  .emote-bubble { padding: 5px 9px 5px 6px; gap: 5px; }
+  .emote-bubble-icon { width: 34px; height: 34px; }
+  .emote-bubble-text { font-size: 12px; }
   .self-avatar-wrap .avatar { width: 32px; }
   .draft-stage { gap: 6px; }
   .draft-stage .skill-card { padding: 6% 5% 6%; border-radius: 13px; }

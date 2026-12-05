@@ -5,6 +5,7 @@ import {
   type ActionAckErrorCode,
   type ClientEvent,
   type ClientMessage,
+  type EmoteId,
   type RoomMetaOp,
   type ServerMessage,
 } from "@roft/protocol";
@@ -204,6 +205,13 @@ export class GameTransport {
       const e = err as { reason?: string };
       return { ok: false, reason: e.reason ?? "network" };
     }
+  }
+
+  /** 发送瞬态表情（Fire-and-Forget，无 ACK 等待与重试，不阻塞出牌通道）。 */
+  sendEmote(emoteId: EmoteId): boolean {
+    if (this.state !== "connected") return false;
+    this.rawSend({ type: "room.emote", emoteId });
+    return true;
   }
 
   /** 通过同一长连接分页拉取更早的脱敏房间事件（Web 与小程序共用，零独立 HTTP 鉴权通道）。 */

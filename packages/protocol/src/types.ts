@@ -5,6 +5,10 @@ export const PROTOCOL_VERSION = 1 as const;
 
 export type RoomStatus = "lobby" | "playing" | "finished";
 
+/** 预设对局快捷表情白名单（单一真源，跨端协议与服务端限流共用）。 */
+export const EMOTE_IDS = ["nice", "smug", "shock", "boo"] as const;
+export type EmoteId = (typeof EMOTE_IDS)[number];
+
 export interface RoomMember {
   seat: number;
   userId: string;
@@ -70,6 +74,7 @@ export type ClientMessage =
     }
   | ({ type: "room.meta"; reqId: string } & RoomMetaOp)
   | { type: "room.events.fetch"; reqId: string; beforeSeq?: number; limit?: number }
+  | { type: "room.emote"; emoteId: EmoteId }
   | { type: "ping"; ts: number };
 
 // ────────────────────────────────────── Server → Client
@@ -110,6 +115,7 @@ export type ServerMessage =
     }
   | { type: "room.members"; roomId: string; room: RoomInfo; members: RoomMember[] }
   | { type: "room.presence"; roomId: string; onlineUserIds: string[] }
+  | { type: "room.emote"; roomId: string; seat: number; emoteId: EmoteId; seq: number; sentAt: number }
   | { type: "room.closed"; roomId: string; reason: string }
   | { type: "action.ack"; reqId: string; ok: true; version: number; idempotent?: true }
   | { type: "action.ack"; reqId: string; ok: false; code: ActionAckErrorCode; reason: string }

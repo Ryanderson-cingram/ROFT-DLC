@@ -394,4 +394,71 @@ describe("GameTransport + GameStore 端到端行为", () => {
 
     store.destroy();
   });
+
+  it("sendEmote 仅在 playing 态通过旁路发送，收到 room.emote 更新瞬态 lastEmote", async () => {
+    const sockets: MockSocket[] = [];
+    const transport = new GameTransport({
+      url: "wss://example.test/ws",
+      getToken: () => "tok-em",
+      createSocket: () => {
+        const s = new MockSocket();
+        sockets.push(s);
+        return s;
+      },
+      heartbeatIntervalMs: 60_000,
+    });
+    const store = new GameStore(transport);
+    store.connect();
+    sockets[0].emitOpen();
+    await flush();
+    sockets[0].emitServer({ type: "auth.ok", protocolVersion: 1, user: { id: "u0", username: "林" } });
+
+    const game = makeStartedState();
+    const joinP = store.joinRoom("EM01XY");
+    const j = sockets[0].sent.find((m) => m.type === "room.join")!;
+    if (j.type !== "room.join") throw new Error("unreachable");
+    sockets[0].emitServer({
+      type: "room.sync",
+      reqId: j.reqId,
+      room: { id: "r-em", code: "EM01XY", status: "lobby", hostUserId: "u0", rulePack: "base", version: 1, hasBots: false },
+      members: [{ seat: 0, userId: "u0", username: "林", ready: true, isBot: false, online: true }],
+      version: 1,
+      snapshot: projectView(game, 0),
+      recentEvents: [],
+    });
+    await joinP;
+
+    // 大厅态不可发送
+    expect(store.sendEmote("boo")).toBe(false);
+
+    // 切入 playing 后可立即旁路发送
+    sockets[0].emitServer({
+      type: "room.update",
+      roomId: "r-em",
+      status: "playing",
+      version: game.version,
+      snapshot: projectView(game, 0),
+      events: [],
+    });
+    expect(store.sendEmote("boo")).toBe(true);
+    expect(sockets[0].sent.at(-1)).toEqual({ type: "room.emote", emoteId: "boo" });
+
+    // 收到服务端广播后写入 lastEmote
+    sockets[0].emitServer({
+      type: "room.emote",
+      roomId: "r-em",
+      seat: 1,
+      emoteId: "shock",
+      seq: 3,
+      sentAt: 123456,
+    });
+    expect(store.getState().lastEmote).toEqual({
+      seat: 1,
+      emoteId: "shock",
+      seq: 3,
+      sentAt: 123456,
+    });
+
+    store.destroy();
+  });
 });

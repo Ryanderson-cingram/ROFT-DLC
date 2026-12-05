@@ -226,4 +226,69 @@ describe("RoomActor 权威协调器（无网络纯进程内测试）", () => {
     expect(live.snapshot.phase).toBe("turnStart");
     expect(live.snapshot.currentSeat).toBe(0);
   });
+
+  it("瞬态表情旁路：开局前拒绝、开局后即时广播且零 DB 写入、严格执行 2.5s CD 与 30s 上限", async () => {
+    let clock = 100_000;
+    const store = new MemoryRoomStore();
+    const record = await store.createRoom(U0, { rulePack: "base" });
+    const actor = new RoomActor({ store, record, nowMs: () => clock });
+    actors.push(actor);
+    const c0 = mockConn("c0", U0);
+    const c1 = mockConn("c1", U1);
+    const c2 = mockConn("c2", U2);
+    await actor.join(c0.conn);
+    await actor.join(c1.conn);
+    await actor.join(c2.conn);
+
+    // 大厅未开局：静默拒绝
+    expect(actor.sendEmote(U0.id, "nice")).toBe(false);
+    expect(c1.last("room.emote")).toBeUndefined();
+
+    // 三人入座后房主开局
+    const sync0 = c0.last<Extract<ServerMessage, { type: "room.sync" }>>("room.sync")!;
+    const started = await actor.submitAction({
+      actorUserId: U0.id,
+      expectedVersion: sync0.version,
+      idempotencyKey: "k-emote-start",
+      action: { type: "startGame", seat: 0 },
+    });
+    expect(started.ok).toBe(true);
+    await actor.flush();
+    const persistedBefore = (await store.loadRoomByCode(record.info.code))!;
+
+    // 开局后任意时刻均可广播表情，且不改变版本号与事件日志
+    expect(actor.sendEmote(U1.id, "boo")).toBe(true);
+    const ev = c0.last<Extract<ServerMessage, { type: "room.emote" }>>("room.emote");
+    expect(ev).toEqual({
+      type: "room.emote",
+      roomId: actor.roomId,
+      seat: 1,
+      emoteId: "boo",
+      seq: 1,
+      sentAt: clock,
+    });
+    const persistedAfter = (await store.loadRoomByCode(record.info.code))!;
+    expect(persistedAfter.info.version).toBe(persistedBefore.info.version);
+    expect(persistedAfter.recentEvents.length).toBe(persistedBefore.recentEvents.length);
+
+    // 2.5s 冷却期内静默丢弃
+    clock += 2499;
+    expect(actor.sendEmote(U1.id, "smug")).toBe(false);
+    clock += 1;
+    expect(actor.sendEmote(U1.id, "smug")).toBe(true);
+
+    // 30s 滑动窗口最多 6 次（目前已发 2 次，再发 4 次成功，第 7 次被限流）
+    for (let i = 0; i < 4; i++) {
+      clock += 3000;
+      expect(actor.sendEmote(U1.id, "shock")).toBe(true);
+    }
+    clock += 3000;
+    expect(actor.sendEmote(U1.id, "nice")).toBe(false);
+
+    // 滑动窗口滑出首次发送时间后恢复
+    clock = 130_001;
+    expect(actor.sendEmote(U1.id, "nice")).toBe(true);
+
+    actor.dispose();
+  });
 });

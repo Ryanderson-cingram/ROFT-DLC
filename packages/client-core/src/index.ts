@@ -26,7 +26,7 @@ export {
   togglePendingCard,
 } from "./store/pending.ts";
 export type { IntentResolution } from "./store/pending.ts";
-export type { ChannelError, GameStoreState, PendingInput } from "./store/types.ts";
+export type { ChannelError, GameStoreState, PendingInput, SeatEmote } from "./store/types.ts";
 
 // Motion Cues & Presentation Sequencer
 export { CUE_DURATIONS, planEventCues } from "./motion/event-cues.ts";
@@ -41,6 +41,7 @@ export {
   MAX_STAGGER_HITS,
   PERSPECTIVE_GAIN,
   planCueAudio,
+  planEmoteAudio,
   planExtraEventAudio,
   punishPitchForTotal,
   sfxIdForCard,

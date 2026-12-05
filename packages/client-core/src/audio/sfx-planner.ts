@@ -1,5 +1,5 @@
 import { winnersOf, type Card, type StatusId } from "@roft/engine";
-import type { ClientEvent } from "@roft/protocol";
+import type { ClientEvent, EmoteId } from "@roft/protocol";
 import type { EventCue } from "../motion/event-cues.ts";
 import { isBardSongKey } from "./bgm-selector.ts";
 import type { SfxId, SfxPlayCommand } from "./types.ts";
@@ -48,6 +48,21 @@ export function sfxIdForCard(card: Card | undefined): SfxId {
 export function punishPitchForTotal(total: number): number {
   const clamped = Math.max(0, Math.min(total, 16));
   return Number((1 + Math.max(0, clamped - 2) * 0.018).toFixed(3));
+}
+
+const EMOTE_SFX_MAP: Readonly<Record<EmoteId, SfxId>> = {
+  nice: "emote_nice",
+  smug: "emote_smug",
+  shock: "emote_shock",
+  boo: "emote_boo",
+};
+
+/** 规划单条快捷表情的音效指令（按本人/对手视角调整音量，不压低 BGM）。 */
+export function planEmoteAudio(emoteId: EmoteId, seat: number, youSeat: number): SfxPlayCommand {
+  return {
+    id: EMOTE_SFX_MAP[emoteId],
+    gain: seat === youSeat ? 0.92 : PERSPECTIVE_GAIN.opponent,
+  };
 }
 
 /**

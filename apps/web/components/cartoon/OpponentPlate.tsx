@@ -1,8 +1,9 @@
 "use client";
 
 import type { ClientSnapshot, SnapshotPlayer } from "@roft/engine";
-import { formatSeatPick, hasPlayerStatus, seatPicks, skillById } from "@roft/client-core";
+import { formatSeatPick, hasPlayerStatus, seatPicks, skillById, type SeatEmote } from "@roft/client-core";
 import { SEAT_AVATAR_GRADIENTS, skillArtBackgroundStyle, SUIT_TOKENS, UNO_COLORS } from "@roft/design-tokens";
+import { EmoteBubble } from "./EmoteBubble";
 import type { StatusBadgeItem } from "./NakedSkillPopup";
 
 export type SeatPlacement = "north" | "nw" | "ne" | "west" | "east";
@@ -52,6 +53,7 @@ export interface OpponentPlateProps {
   isActing: boolean;
   isDimmed: boolean;
   canCatchUno: boolean;
+  activeEmote?: SeatEmote | null;
   onInspect: () => void;
   onCatchUno: () => void;
 }
@@ -70,6 +72,7 @@ export function OpponentPlate({
   isActing,
   isDimmed,
   canCatchUno,
+  activeEmote = null,
   onInspect,
   onCatchUno,
 }: OpponentPlateProps) {
@@ -82,7 +85,7 @@ export function OpponentPlate({
 
   return (
     <div
-      className={`opp opp--${placement}${isActing ? " is-acting" : ""}${isDimmed ? " is-dimmed" : ""}`}
+      className={`opp opp--${placement}${isActing ? " is-acting" : ""}${isDimmed ? " is-dimmed" : ""}${activeEmote ? " has-emote" : ""}`}
       data-seat={player.seat}
     >
       <div style={{ position: "relative" }}>
@@ -151,6 +154,8 @@ export function OpponentPlate({
           ))}
         </div>
       ) : null}
+
+      {activeEmote ? <EmoteBubble emote={activeEmote} placement={placement} /> : null}
     </div>
   );
 }

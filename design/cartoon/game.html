@@ -85,6 +85,7 @@
         <div class="opp-status-row">
           <span class="status-pill status-pill--rainbow">五彩</span>
         </div>
+        <div class="emote-anchor emote-anchor--north" data-emote-slot="north" aria-live="polite"></div>
       </div>
 
       <!-- 西座：阿柴 -->
@@ -103,6 +104,7 @@
         <div class="opp-status-row">
           <span class="status-pill status-pill--seal">⛓ 封印</span>
         </div>
+        <div class="emote-anchor emote-anchor--west" data-emote-slot="west" aria-live="polite"></div>
       </div>
 
       <!-- 东座：老白 -->
@@ -121,11 +123,14 @@
         <div class="opp-status-row">
           <span class="status-pill status-pill--mark">魂 3/6</span>
         </div>
+        <div class="emote-anchor emote-anchor--east" data-emote-slot="east" aria-live="polite"></div>
       </div>
 
       <!-- 桌心：可点摸牌堆 + 巨幅出牌顶 -->
       <div class="center-stage">
-        <button class="draw-pile-btn" type="button" id="draw-pile-btn" aria-label="摸一张牌，剩余 132 张">
+        <button class="draw-pile-btn is-drawable" type="button" id="draw-pile-btn" aria-label="摸一张牌，剩余 132 张">
+          <span class="draw-ring draw-ring--soft" aria-hidden="true"></span>
+          <span class="draw-pile-tag" aria-hidden="true">摸牌</span>
           <span class="play-card" data-card="back"></span>
           <b class="pile-badge" id="draw-count">132</b>
         </button>
@@ -174,18 +179,23 @@
       <button class="petal" type="button" data-color="G" data-pick-color="G">绿</button>
     </div>
 
+    <!-- 轮到己方时的底部暖金渐变呼吸光晕（无文字，余光即知） -->
+    <div class="turn-bottom-glow" id="turn-bottom-glow" aria-hidden="true"></div>
+
     <!-- 底部核心三列：左[己方Profile+技能+外露发动] ｜ 中[1/3折叠横滑手牌+边缘渐变] ｜ 右[UNO!] -->
     <section class="dock" aria-label="手牌与操作">
       <div class="float-cta" id="float-cta"></div>
 
       <div class="dock-trio">
         <!-- 左侧：己方人物 Profile + 技能 + 标记 + 直接外露发动钮 -->
-        <div class="self-col" id="self-skill-dock">
+        <div class="self-col is-my-turn" id="self-skill-dock">
+          <div class="emote-anchor emote-anchor--self" data-emote-slot="self" aria-live="polite"></div>
           <div class="self-status-bar" id="self-badges">
             <span class="status-pill status-pill--mark">盗 2</span>
           </div>
           <button class="self-plate" type="button" data-inspect-seat="self" aria-label="查看我的技能 恒心">
             <span class="self-avatar-wrap">
+              <span class="turn-ring" aria-hidden="true"></span>
               <span class="avatar art" data-art="steadfast" aria-hidden="true"></span>
               <span class="self-lock-mask" aria-hidden="true">⛓</span>
             </span>
@@ -206,8 +216,31 @@
           <div class="hand-fade hand-fade--right" aria-hidden="true"></div>
         </div>
 
-        <!-- 右侧：UNO! 大圆钮 -->
+        <!-- 右侧：表情发射器 + UNO! 大圆钮 -->
         <div class="uno-col">
+          <div class="emote-trigger-wrap" id="emote-trigger-wrap">
+            <div class="emote-tray" id="emote-tray" role="menu" aria-label="发送快捷表情" hidden>
+              <div class="emote-tray-grid" id="emote-tray-grid"></div>
+              <span class="emote-tray-divider" aria-hidden="true"></span>
+              <button class="emote-mute-btn" type="button" id="emote-mute-btn" aria-pressed="false" aria-label="屏蔽对手表情" title="屏蔽对手表情">
+                <svg class="emote-mute-svg" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/>
+                  <path class="mute-wave-on" d="M15.2 9.2a4.2 4.2 0 0 1 0 5.6"/>
+                  <path class="mute-wave-on" d="M18.2 6.8a7.8 7.8 0 0 1 0 10.4"/>
+                  <path class="mute-wave-off" d="M15.5 9.5l5 5m0-5l-5 5"/>
+                </svg>
+              </button>
+            </div>
+            <button class="emote-btn" type="button" id="emote-toggle-btn" aria-haspopup="menu" aria-expanded="false" aria-label="打开快捷表情">
+              <svg class="emote-btn-svg" viewBox="0 0 28 28" aria-hidden="true">
+                <path d="M5 12.5C5 7.8 9.1 4 14 4s9 3.8 9 8.5c0 4.7-4.1 8.5-9 8.5-1.4 0-2.7-.3-3.9-.8L5.2 22.5l1.4-4C5.6 16.9 5 14.8 5 12.5Z" fill="#ffe68a" stroke="#241338" stroke-width="2" stroke-linejoin="round"/>
+                <circle cx="11" cy="11.5" r="1.4" fill="#241338"/>
+                <circle cx="17" cy="11.5" r="1.4" fill="#241338"/>
+                <path d="M10.8 14.8c.9 1.3 2.1 1.8 3.2 1.8s2.3-.5 3.2-1.8" fill="none" stroke="#241338" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+              <span class="emote-cd-badge" id="emote-cd-badge" hidden></span>
+            </button>
+          </div>
           <button class="action-orb-red uno-btn" type="button" id="uno-btn" aria-label="喊 UNO">UNO!</button>
         </div>
       </div>
@@ -240,6 +273,8 @@
         <button class="btn btn--ghost btn--sm" type="button" id="flip-dir-btn">反转方向 ↺</button>
         <button class="btn btn--ghost btn--sm" type="button" id="toggle-self-seal-btn">切换我方封印</button>
         <button class="btn btn--ghost btn--sm" type="button" id="add-cards-btn">测 15 张折叠横滑</button>
+        <button class="btn btn--gold btn--sm" type="button" id="demo-opp-emote-btn">对手随机发表情</button>
+        <button class="btn btn--indigo btn--sm" type="button" id="demo-all-emote-btn">全员齐发表情</button>
         <a class="btn btn--ghost btn--sm" href="room.html">等候室</a>
         <a class="btn btn--ghost btn--sm" href="result.html">结算页</a>
       </div>

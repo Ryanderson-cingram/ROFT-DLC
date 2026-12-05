@@ -91,6 +91,12 @@ export const SFX_MANIFEST: Readonly<Record<SfxId, SfxManifestEntry>> = {
   marks_spend: entry("marks_spend", 0.50, { cooldownMs: 50, pitchJitter: 0.04 }),
   ui_click: entry("ui_click", 0.32, { cooldownMs: 40, pitchJitter: 0.04 }),
   ui_modal: entry("ui_modal", 0.34, { cooldownMs: 60 }),
+
+  // 对局快捷表情（Tier 3 清晰轻巧，不压过 UNO / 技能亮牌）
+  emote_nice: entry("emote_nice", 0.64, { cooldownMs: 180, pitchJitter: 0.02, preload: true }),
+  emote_smug: entry("emote_smug", 0.64, { cooldownMs: 180, pitchJitter: 0.02, preload: true }),
+  emote_shock: entry("emote_shock", 0.66, { cooldownMs: 180, pitchJitter: 0.02, preload: true }),
+  emote_boo: entry("emote_boo", 0.64, { cooldownMs: 180, pitchJitter: 0.02, preload: true }),
 };
 
 export const PRELOAD_SFX_IDS: readonly SfxId[] = (Object.keys(SFX_MANIFEST) as SfxId[]).filter(

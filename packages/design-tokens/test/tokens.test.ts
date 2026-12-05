@@ -4,6 +4,10 @@ import { describe, expect, it } from "vitest";
 import { loadedSkills } from "@roft/engine";
 import {
   ARENA_ORBIT_SVG_URI,
+  EMOTE_BY_ID,
+  EMOTE_CONFIG,
+  EMOTE_IDS,
+  EMOTE_REGISTRY,
   ENV_HORIZON_SVG_URI,
   LAYOUT,
   SKILL_VISUALS,
@@ -75,5 +79,29 @@ describe("@roft/design-tokens", () => {
     expect(diceStageBlock).not.toMatch(/stage-pop/);
     expect(cartoonCss).toMatch(/\.burst-stage--dice\s*\{[^}]*top:\s*50%/);
     expect(cartoonCss).not.toMatch(/\.cue-dice-(scrim|stage)\b/);
+  });
+
+  it("表情注册表提供 4 枚统一画风跨端 SVG Data URI 与配套音效键", () => {
+    expect(EMOTE_IDS).toEqual(["nice", "smug", "shock", "boo"]);
+    expect(EMOTE_REGISTRY).toHaveLength(4);
+    expect(EMOTE_CONFIG.cooldownMs).toBe(2500);
+    for (const id of EMOTE_IDS) {
+      const def = EMOTE_BY_ID[id];
+      expect(def.label.length).toBeGreaterThan(0);
+      expect(def.sfxId).toBe(`emote_${id}`);
+      expect(def.iconUri.startsWith("data:image/svg+xml,")).toBe(true);
+    }
+  });
+
+  it("头像转圈容器为 inline-flex 且 line-height: 0（杜绝椭圆变形），且己方铭牌不做卡片呼吸", () => {
+    const cartoonCss = readFileSync(resolve(import.meta.dirname, "../src/cartoon.css"), "utf8");
+    const plateAvatar = cartoonCss.match(/\.plate-avatar\s*\{[^}]*\}/)?.[0] ?? "";
+    const selfAvatarWrap = cartoonCss.match(/\.self-avatar-wrap\s*\{[^}]*\}/)?.[0] ?? "";
+
+    expect(plateAvatar).toMatch(/display:\s*inline-flex/);
+    expect(plateAvatar).toMatch(/line-height:\s*0/);
+    expect(selfAvatarWrap).toMatch(/display:\s*inline-flex/);
+    expect(selfAvatarWrap).toMatch(/line-height:\s*0/);
+    expect(cartoonCss).not.toMatch(/self-turn-breathe/);
   });
 });

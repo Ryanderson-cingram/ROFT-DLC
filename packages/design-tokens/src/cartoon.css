@@ -574,6 +574,7 @@ body {
 
 .opp.is-dimmed { opacity: 0.62; }
 .opp.is-acting { z-index: 8; opacity: 1; }
+.opp.has-emote { z-index: 11; }
 .opp--north.is-acting { transform: translateX(-50%) scale(1.1); }
 .opp:not(.opp--north).is-acting { transform: scale(1.1); }
 
@@ -597,7 +598,14 @@ body {
 }
 .player-plate.is-sealed { border-color: rgba(255, 92, 120, 0.85); }
 
-.plate-avatar { position: relative; flex-shrink: 0; }
+.plate-avatar {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
 .plate-avatar .avatar { width: 50px; height: 50px; font-size: 18px; }
 .turn-ring {
   position: absolute;
@@ -605,12 +613,14 @@ body {
   right: -4px;
   bottom: -4px;
   left: -4px;
+  box-sizing: border-box;
   border-radius: 50%;
   border: 3px solid transparent;
   border-top-color: var(--gold);
   border-right-color: var(--gold);
   opacity: 0;
   pointer-events: none;
+  transform-origin: center center;
 }
 .opp.is-acting .turn-ring { opacity: 1; animation: spin-ring 1.5s linear infinite; }
 @keyframes spin-ring { to { transform: rotate(360deg); } }
@@ -753,11 +763,43 @@ body {
   border: 2px solid #1b1230;
   background: repeating-linear-gradient(#ded6f0 0 3px, #7b699e 3px 5px);
 }
-.draw-pile-btn .play-card { --cw: clamp(50px, 12vw, 66px); }
-.draw-pile-btn:not(:disabled) { animation: draw-breathe 2.2s ease-in-out infinite; }
+.draw-pile-btn .play-card { --cw: clamp(50px, 12vw, 66px); transition: box-shadow 220ms ease; }
+/* 可复用「可摸牌」呼吸动效：只要当前可摸牌即展示轻柔金边呼吸 + 外圈波纹 + 顶标 */
+.draw-pile-btn.is-drawable:not(.is-urgent) {
+  animation: draw-ready-breathe 1.85s ease-in-out infinite;
+}
+.draw-pile-btn.is-drawable:not(.is-urgent) .play-card {
+  box-shadow: 0 0 0 2.5px rgba(255, 224, 120, 0.9), 0 0 22px rgba(255, 216, 102, 0.56), 0 5px 0 #1c0f30;
+}
 .draw-pile-btn:not(:disabled):active { transform: scale(0.92); }
 .draw-pile-btn:disabled { opacity: 0.42; cursor: default; }
-@keyframes draw-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+.draw-pile-tag {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 232, 168, 0.72);
+  background: rgba(26, 15, 56, 0.92);
+  color: var(--ink-soft);
+  font-size: 9.5px;
+  font-weight: 900;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 2px 0 #1a0d30;
+  transition: background 180ms ease, color 180ms ease, border-color 180ms ease;
+}
+.draw-pile-btn.is-drawable .draw-pile-tag {
+  border-color: #2b153c;
+  background: linear-gradient(180deg, var(--gold-hi), var(--gold-lo));
+  color: var(--ink-dark);
+}
+@keyframes draw-ready-breathe {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(-6px) scale(1.04); }
+}
 
 /* 无牌可出时的强引导态：脉冲金环 + 弹性跳动 + 顶部跳跃气泡 */
 .draw-pile-btn.is-urgent {
@@ -777,7 +819,19 @@ body {
   pointer-events: none;
   animation: draw-ripple 1.35s ease-out infinite;
 }
+.draw-ring--soft {
+  top: -8px;
+  right: -8px;
+  bottom: -8px;
+  left: -8px;
+  border-width: 2.5px;
+  animation: draw-soft-ripple 1.85s ease-out infinite;
+}
 .draw-ring--delay { animation-delay: 0.65s; }
+@keyframes draw-soft-ripple {
+  0% { transform: scale(0.94); opacity: 0.62; }
+  100% { transform: scale(1.28); opacity: 0; }
+}
 @keyframes draw-urgent-bounce {
   0%, 100% { transform: translateY(0) scale(1); }
   35% { transform: translateY(-9px) scale(1.07); }
@@ -1271,7 +1325,14 @@ body {
 }
 .dock--penalty,
 .dock--above-scrim { z-index: 20; }
-.dock--dim { transform: translateY(20px); opacity: 0.48; }
+.dock.has-emote-ui { z-index: 14; }
+.dock--dim .self-col,
+.dock--dim .hand-rail,
+.dock--dim .uno-btn {
+  opacity: 0.5;
+  transition: opacity 240ms ease, transform 280ms var(--ease-pop);
+}
+.dock--dim .hand-rail { transform: translateY(14px); }
 
 .float-cta {
   min-height: 54px;
@@ -1313,8 +1374,45 @@ body {
   text-align: left;
   cursor: pointer;
 }
+.self-col.is-my-turn .turn-ring {
+  opacity: 1;
+  animation: spin-ring 1.5s linear infinite;
+}
+/* 轮到己方操作时的底部暖金渐变呼吸光晕（WXSS 安全，零文字干扰） */
+.turn-bottom-glow {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  height: 180px;
+  pointer-events: none;
+  background: radial-gradient(ellipse 82% 95% at 50% 100%, rgba(255, 218, 108, 0.42) 0%, rgba(255, 174, 62, 0.2) 42%, rgba(255, 174, 62, 0) 76%);
+  transform-origin: bottom center;
+  animation: turn-bottom-breathe 2.1s ease-in-out infinite;
+}
+.turn-bottom-glow::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: linear-gradient(90deg, rgba(255, 216, 102, 0) 5%, rgba(255, 236, 150, 0.92) 50%, rgba(255, 216, 102, 0) 95%);
+}
+@keyframes turn-bottom-breathe {
+  0%, 100% { opacity: 0.52; transform: scaleY(0.92); }
+  50% { opacity: 1; transform: scaleY(1.08); }
+}
 .self-col.is-sealed .self-plate { border-color: var(--danger); }
-.self-avatar-wrap { position: relative; flex-shrink: 0; }
+.self-avatar-wrap {
+  position: relative;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 0;
+}
 .self-avatar-wrap .avatar { width: 46px; height: 46px; border-color: var(--gold); font-size: 18px; }
 .self-lock-mask {
   position: absolute;
@@ -1482,7 +1580,263 @@ body {
   font-weight: 900;
 }
 
-.uno-col { display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; }
+.uno-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+
+/* --------------------------------------------------------------------------
+   6.5 对局快捷表情系统（4 预设 + 纯矢量静音开关 + 座位方向气泡，WXSS 安全）
+   -------------------------------------------------------------------------- */
+.emote-trigger-wrap {
+  position: relative;
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.emote-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 216, 102, 0.85);
+  background: linear-gradient(155deg, #533696, #241650);
+  box-shadow: 0 3px 0 #140b24, 0 6px 14px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-pop), filter var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}
+.emote-btn:hover:not(:disabled) { filter: brightness(1.1); transform: translateY(-1px); }
+.emote-btn:active:not(:disabled) { transform: translateY(2px) scale(0.92); }
+.emote-btn.is-open {
+  border-color: var(--gold-hi);
+  box-shadow: 0 0 0 2px rgba(255, 216, 102, 0.45), 0 3px 0 #140b24, 0 0 18px rgba(255, 216, 102, 0.5);
+}
+.emote-btn.is-cooling {
+  filter: saturate(0.45) brightness(0.76);
+  cursor: not-allowed;
+}
+.emote-btn.is-muted::after {
+  content: "";
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--danger);
+  border: 2px solid #1b1138;
+}
+.emote-btn-svg { width: 24px; height: 24px; display: block; }
+.emote-cd-badge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(16, 10, 36, 0.8);
+  color: var(--gold-hi);
+  font-family: var(--font-num);
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.emote-tray {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 10px);
+  z-index: 14;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 20px;
+  border: 2.5px solid #cba8f5;
+  background: linear-gradient(155deg, rgba(60, 38, 109, 0.98), rgba(24, 16, 52, 0.98));
+  box-shadow: 0 5px 0 #110926, 0 14px 32px rgba(0, 0, 0, 0.72);
+  transform-origin: bottom right;
+  animation: emote-tray-pop 200ms var(--ease-pop);
+}
+@keyframes emote-tray-pop {
+  from { opacity: 0; transform: translateY(10px) scale(0.84); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.emote-tray-grid {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.emote-slot-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 54px;
+  padding: 5px 4px 4px;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 240, 200, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition: transform 160ms var(--ease-pop), background 140ms ease, border-color 140ms ease;
+}
+.emote-slot-btn:hover {
+  background: rgba(255, 216, 102, 0.18);
+  border-color: rgba(255, 216, 102, 0.65);
+  transform: translateY(-3px) scale(1.06);
+}
+.emote-slot-btn:active { transform: scale(0.92); }
+.emote-slot-icon { width: 34px; height: 34px; display: block; object-fit: contain; }
+.emote-slot-label { font-size: 11px; font-weight: 900; color: var(--ink-light); line-height: 1.1; white-space: nowrap; }
+
+.emote-tray-divider {
+  width: 1.5px;
+  height: 34px;
+  background: rgba(203, 168, 245, 0.28);
+  border-radius: 2px;
+}
+
+.emote-mute-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 13px;
+  border: 1.5px solid rgba(203, 168, 245, 0.3);
+  background: rgba(16, 10, 38, 0.58);
+  color: var(--ink-light);
+  cursor: pointer;
+  transition: transform 140ms var(--ease-pop), background 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.emote-mute-btn:hover { border-color: rgba(255, 216, 102, 0.65); color: var(--gold-hi); }
+.emote-mute-btn:active { transform: scale(0.92); }
+.emote-mute-btn.is-muted {
+  border-color: rgba(255, 92, 120, 0.85);
+  background: rgba(165, 28, 62, 0.62);
+  color: #ffdce3;
+}
+.emote-mute-svg { width: 20px; height: 20px; display: block; }
+
+/* 座位表情气泡：奶油底 + 深紫粗描边 + 方向尾尖（z-index: 11，不遮拦截弹层） */
+.emote-anchor {
+  position: absolute;
+  z-index: 11;
+  pointer-events: none;
+}
+.emote-anchor--north {
+  top: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+.emote-anchor--west,
+.emote-anchor--nw {
+  top: 2px;
+  left: calc(100% + 10px);
+}
+.emote-anchor--east,
+.emote-anchor--ne {
+  top: 2px;
+  right: calc(100% + 10px);
+}
+.emote-anchor--self {
+  bottom: calc(100% + 10px);
+  left: 6px;
+}
+
+.emote-bubble {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px 6px 8px;
+  border-radius: 18px;
+  border: 3px solid #241338;
+  background: linear-gradient(180deg, #fffdf6, #fff2d6);
+  box-shadow: 0 4px 0 #1c0f30, 0 10px 24px rgba(0, 0, 0, 0.48);
+  white-space: nowrap;
+  pointer-events: none;
+  animation: emote-bubble-in 320ms var(--ease-pop) both;
+}
+.emote-bubble::after {
+  content: "";
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  background: #fff8e8;
+  border-right: 3px solid #241338;
+  border-bottom: 3px solid #241338;
+}
+.emote-anchor--north .emote-bubble::after {
+  top: -7px;
+  left: 50%;
+  margin-left: -6px;
+  background: #fffdf6;
+  transform: rotate(225deg);
+}
+.emote-anchor--west .emote-bubble::after,
+.emote-anchor--nw .emote-bubble::after {
+  left: -7px;
+  top: 50%;
+  margin-top: -6px;
+  transform: rotate(135deg);
+}
+.emote-anchor--east .emote-bubble::after,
+.emote-anchor--ne .emote-bubble::after {
+  right: -7px;
+  top: 50%;
+  margin-top: -6px;
+  transform: rotate(-45deg);
+}
+.emote-anchor--self .emote-bubble::after {
+  bottom: -7px;
+  left: 22px;
+  background: #fff2d6;
+  transform: rotate(45deg);
+}
+
+.emote-bubble-icon {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  display: block;
+  object-fit: contain;
+  animation: emote-wobble 560ms ease-in-out 240ms;
+}
+.emote-bubble-text {
+  font-size: 13px;
+  font-weight: 900;
+  color: #2c1545;
+  letter-spacing: 0.02em;
+}
+
+@keyframes emote-bubble-in {
+  0% { opacity: 0; transform: scale(0.45) translateY(8px); }
+  68% { opacity: 1; transform: scale(1.08) translateY(-2px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+@keyframes emote-wobble {
+  0%, 100% { transform: rotate(0deg) scale(1); }
+  25% { transform: rotate(-10deg) scale(1.08); }
+  55% { transform: rotate(9deg) scale(1.06); }
+  80% { transform: rotate(-4deg) scale(1.02); }
+}
 
 /* --------------------------------------------------------------------------
    7. 裸卡直出 Popup & 常规受控弹层 & 浮动提示
@@ -1854,7 +2208,9 @@ body {
   .uno-col {
     grid-column: 2;
     grid-row: 1;
+    flex-direction: row;
     align-items: center;
+    gap: 8px;
     padding-bottom: 0;
     padding-right: 4px;
   }
@@ -1877,5 +2233,15 @@ body {
   .opp--east .catch-orb,
   .opp--ne .catch-orb { left: auto; right: calc(100% + 6px); }
   .uno-btn { width: 52px; height: 52px; font-size: 15px; }
+  .emote-btn { width: 38px; height: 38px; }
+  .emote-btn-svg { width: 21px; height: 21px; }
+  .emote-tray { padding: 6px 7px; gap: 4px; }
+  .emote-slot-btn { width: 46px; padding: 4px 2px 3px; }
+  .emote-slot-icon { width: 28px; height: 28px; }
+  .emote-slot-label { font-size: 10px; }
+  .emote-mute-btn { width: 34px; height: 34px; }
+  .emote-bubble { padding: 5px 9px 5px 6px; gap: 5px; }
+  .emote-bubble-icon { width: 34px; height: 34px; }
+  .emote-bubble-text { font-size: 12px; }
   .self-avatar-wrap .avatar { width: 42px; height: 42px; font-size: 16px; }
 }

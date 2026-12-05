@@ -851,4 +851,69 @@ describe("ArenaView v4 卡通规范与真引擎交互", () => {
       choice: "takeover",
     });
   });
+
+  it("表情发射器包含 4 预设（含嘘！）与纯图标静音开关，支持冒泡展示/屏蔽，且轮到己方具备呼吸提示与可复用摸牌动效", () => {
+    const onSendEmote = vi.fn();
+    const myTurnSnap = makeSnapshot({
+      currentSeat: 0,
+      legalActions: [
+        { type: "playCards", seat: 0, cardIds: ["c1"] },
+        { type: "drawCard", seat: 0 },
+      ],
+    });
+    const { rerender } = renderArena(myTurnSnap, { onSendEmote });
+
+    // 轮到己方时：底部渐变呼吸光晕 + 己方铭牌激活呼吸态（无文字标签）+ 摸牌堆启用可复用 is-drawable 动效
+    expect(screen.getByTestId("turn-bottom-glow")).toBeTruthy();
+    expect(screen.getByTestId("self-profile-dock").className).toContain("is-my-turn");
+    expect(screen.queryByText("你的回合")).toBeNull();
+    expect(screen.getByTestId("draw-pile-btn").className).toContain("is-drawable");
+
+    // 展开 4 格表情面板：含 nice / smug / shock / boo，静音开关为纯 SVG 图标无 emoji
+    fireEvent.click(screen.getByTestId("emote-toggle-btn"));
+    expect(screen.getByTestId("emote-slot-nice")).toBeTruthy();
+    expect(screen.getByTestId("emote-slot-smug")).toBeTruthy();
+    expect(screen.getByTestId("emote-slot-shock")).toBeTruthy();
+    expect(screen.getByTestId("emote-slot-boo").textContent).toContain("嘘！");
+    const muteBtn = screen.getByTestId("emote-mute-btn");
+    expect(muteBtn.querySelector("svg")).toBeTruthy();
+    expect(muteBtn.textContent?.trim()).toBe("");
+
+    // 发送喝倒彩表情，回调 onSendEmote 并进入冷却态
+    fireEvent.click(screen.getByTestId("emote-slot-boo"));
+    expect(onSendEmote).toHaveBeenCalledWith("boo");
+    expect(screen.getByTestId("emote-cd-badge")).toBeTruthy();
+
+    // 收到对手广播表情：对应座位渲染气泡
+    rerender(
+      <ArenaView
+        roomCode="KX7Q2M"
+        snapshot={myTurnSnap}
+        members={[
+          { seat: 0, userId: "u0", username: "凛", ready: true, isBot: false, online: true },
+          { seat: 1, userId: "u1", username: "小满", ready: true, isBot: false, online: true },
+          { seat: 2, userId: "u2", username: "阿柴", ready: true, isBot: false, online: true },
+          { seat: 3, userId: "u3", username: "老白", ready: true, isBot: false, online: true },
+        ]}
+        events={[]}
+        pending={null}
+        cues={[]}
+        lastEmote={{ seat: 1, emoteId: "boo", seq: 1, sentAt: Date.now() }}
+        error={null}
+        onExit={vi.fn()}
+        onSendEmote={onSendEmote}
+        onDispatch={vi.fn()}
+        onPlayCards={vi.fn()}
+        onStartPickMany={vi.fn()}
+        onTogglePendingCard={vi.fn()}
+        onConfirmPickMany={vi.fn()}
+        onPickColor={vi.fn()}
+        onPickShuffleMode={vi.fn()}
+        onPickDeclaration={vi.fn()}
+        onCancelPending={vi.fn()}
+        onClearError={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("emote-bubble-1").textContent).toContain("嘘！");
+  });
 });

@@ -7,8 +7,9 @@
 
 ## 素材来源
 - **Kenney's Sound Pack（CC0 1.0 Universal）** — 作者：Kenney (`https://kenney.nl`)，涵盖 `Casino Audio`、`Interface Sounds`、`UI Audio`、`RPG Audio`、`Impact Sounds`、`Digital Audio`、`Music Jingles`。
+- **ROFT-DLC 原创程序合成表情音效（CC0 1.0 Universal）** — 为 4 个预设对局快捷表情定制的短音效（-16 dBFS RMS / -1.5 dBFS True Peak）。
 
-## 全量素材登记表（51 / 51 已入库）
+## 全量素材登记表（55 / 55 已入库）
 
 | 目标文件名 (`SfxId`) | 优先级 | 来源包 | 原始文件名 | 作者 | 授权协议 | 入库日期 |
 |---|---|---|---|---|---|---|
@@ -63,3 +64,7 @@
 | `marks_spend.m4a` | P2 | Kenney RPG Audio | `handleCoins2.ogg` | Kenney | CC0 1.0 | 2026-12-02 |
 | `ui_click.m4a` | P2 | Kenney UI Audio | `click3.wav` | Kenney | CC0 1.0 | 2026-12-02 |
 | `ui_modal.m4a` | P2 | Kenney RPG Audio | `bookOpen.ogg` | Kenney | CC0 1.0 | 2026-12-02 |
+| `emote_nice.m4a` | P1 | ROFT-DLC 原创程序合成 | `emote_nice`（大三和弦上扬铃音） | ROFT-DLC | CC0 1.0 | 2026-12-06 |
+| `emote_smug.m4a` | P1 | ROFT-DLC 原创程序合成 | `emote_smug`（俏皮上滑爵士拨弦） | ROFT-DLC | CC0 1.0 | 2026-12-06 |
+| `emote_shock.m4a` | P1 | ROFT-DLC 原创程序合成 | `emote_shock`（卡通急升惊叹弹跳音） | ROFT-DLC | CC0 1.0 | 2026-12-06 |
+| `emote_boo.m4a` | P1 | ROFT-DLC 原创程序合成 | `emote_boo`（诙谐长号倒彩滑降双音） | ROFT-DLC | CC0 1.0 | 2026-12-06 |

@@ -28,6 +28,161 @@ const COLOR_TOKENS = {
 
 const FACE_ICON = { skip: "⊘", rev: "⇄" };
 
+// 预设 4 表情注册表（Fluent Emoji Color 风格矢量，与生产 @roft/design-tokens EmoteDef 对齐）
+let emoteSvgSeq = 0;
+const EMOTES = [
+  {
+    id: "nice",
+    label: "赞！",
+    tone: "positive",
+    renderSvg(cls) {
+      const u = `em-n-${++emoteSvgSeq}`;
+      return `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <radialGradient id="${u}-face" cx="38%" cy="28%" r="72%">
+            <stop offset="0%" stop-color="#FFF28A"/>
+            <stop offset="58%" stop-color="#FFC72C"/>
+            <stop offset="100%" stop-color="#F28A18"/>
+          </radialGradient>
+          <linearGradient id="${u}-star" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#FFE761"/>
+            <stop offset="100%" stop-color="#FF5E3A"/>
+          </linearGradient>
+        </defs>
+        <circle cx="32" cy="32" r="27" fill="url(#${u}-face)" stroke="#241338" stroke-width="3.2"/>
+        <ellipse cx="17" cy="38" rx="4.5" ry="2.8" fill="#FF7C6B" opacity="0.55"/>
+        <ellipse cx="47" cy="38" rx="4.5" ry="2.8" fill="#FF7C6B" opacity="0.55"/>
+        <path d="M20 15.5l2.7 5.7 6.3.8-4.6 4.4 1.2 6.2-5.6-3-5.6 3 1.2-6.2-4.6-4.4 6.3-.8Z" fill="url(#${u}-star)" stroke="#241338" stroke-width="2.1" stroke-linejoin="round"/>
+        <path d="M44 15.5l2.7 5.7 6.3.8-4.6 4.4 1.2 6.2-5.6-3-5.6 3 1.2-6.2-4.6-4.4 6.3-.8Z" fill="url(#${u}-star)" stroke="#241338" stroke-width="2.1" stroke-linejoin="round"/>
+        <path d="M20 39.5c2.2 7.5 7 11 12 11s9.8-3.5 12-11c-3.5 1.8-7.5 2.4-12 2.4s-8.5-.6-12-2.4Z" fill="#5D162C" stroke="#241338" stroke-width="2.3" stroke-linejoin="round"/>
+        <path d="M25.5 46.8c2-1.9 4.3-2.6 6.5-2.6s4.5.7 6.5 2.6c-1.8 2.2-4 3.4-6.5 3.4s-4.7-1.2-6.5-3.4Z" fill="#FF6B85"/>
+      </svg>`;
+    },
+  },
+  {
+    id: "smug",
+    label: "得意",
+    tone: "taunt",
+    renderSvg(cls) {
+      const u = `em-s-${++emoteSvgSeq}`;
+      return `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <radialGradient id="${u}-face" cx="38%" cy="28%" r="72%">
+            <stop offset="0%" stop-color="#FFF080"/>
+            <stop offset="58%" stop-color="#FFB924"/>
+            <stop offset="100%" stop-color="#E67A12"/>
+          </radialGradient>
+          <linearGradient id="${u}-lens" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stop-color="#4B3B78"/>
+            <stop offset="100%" stop-color="#19102E"/>
+          </linearGradient>
+        </defs>
+        <circle cx="32" cy="32" r="27" fill="url(#${u}-face)" stroke="#241338" stroke-width="3.2"/>
+        <path d="M9.5 23.5h45v3.8l-2.6 1c-.9 5.9-4.5 9.6-10.3 9.6-5.2 0-8.2-3-9.6-7.6-1.4 4.6-4.4 7.6-9.6 7.6-5.8 0-9.4-3.7-10.3-9.6l-2.6-1Z" fill="url(#${u}-lens)" stroke="#241338" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M15.5 26.5l5.5 8.2M21.5 26.5l3 4.5M38.5 26.5l5.5 8.2M44.5 26.5l3 4.5" stroke="#B7E4FF" stroke-width="2.2" stroke-linecap="round" opacity="0.72"/>
+        <path d="M23 44.5c4.2 3.2 12.2 2.9 18.5-2.6" fill="none" stroke="#241338" stroke-width="3.2" stroke-linecap="round"/>
+        <path d="M40.5 40.5l3.5 1.8" stroke="#241338" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M53 11l1.5 3.6 3.5 1.4-3.5 1.4L53 21l-1.5-3.6-3.5-1.4 3.5-1.4Z" fill="#FFF299" stroke="#241338" stroke-width="1.4" stroke-linejoin="round"/>
+      </svg>`;
+    },
+  },
+  {
+    id: "shock",
+    label: "啊这",
+    tone: "react",
+    renderSvg(cls) {
+      const u = `em-k-${++emoteSvgSeq}`;
+      return `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="${u}-face" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#8FD8FF"/>
+            <stop offset="38%" stop-color="#FFE77A"/>
+            <stop offset="100%" stop-color="#F2941D"/>
+          </linearGradient>
+        </defs>
+        <circle cx="32" cy="32" r="27" fill="url(#${u}-face)" stroke="#241338" stroke-width="3.2"/>
+        <path d="M15 21.5c2.2-2.6 5.2-3.7 8.4-3.2M49 21.5c-2.2-2.6-5.2-3.7-8.4-3.2" fill="none" stroke="#241338" stroke-width="2.7" stroke-linecap="round"/>
+        <ellipse cx="22.5" cy="29.5" rx="6.2" ry="7.2" fill="#FFFDF8" stroke="#241338" stroke-width="2.4"/>
+        <ellipse cx="41.5" cy="29.5" rx="6.2" ry="7.2" fill="#FFFDF8" stroke="#241338" stroke-width="2.4"/>
+        <circle cx="22.5" cy="30" r="2.2" fill="#241338"/>
+        <circle cx="41.5" cy="30" r="2.2" fill="#241338"/>
+        <ellipse cx="32" cy="46" rx="6.8" ry="8.4" fill="#5D162C" stroke="#241338" stroke-width="2.6"/>
+        <path d="M51 15c2.8 4 4.3 6.9 4.3 9.2a4.3 4.3 0 1 1-8.6 0c0-2.3 1.5-5.2 4.3-9.2Z" fill="#52C8FF" stroke="#241338" stroke-width="2.1" stroke-linejoin="round"/>
+      </svg>`;
+    },
+  },
+  {
+    id: "boo",
+    label: "嘘！",
+    tone: "boo",
+    renderSvg(cls) {
+      const u = `em-b-${++emoteSvgSeq}`;
+      return `<svg class="${cls}" viewBox="0 0 64 64" aria-hidden="true">
+        <defs>
+          <linearGradient id="${u}-hand" x1="20%" y1="0%" x2="80%" y2="100%">
+            <stop offset="0%" stop-color="#FFF28A"/>
+            <stop offset="55%" stop-color="#FFC229"/>
+            <stop offset="100%" stop-color="#E87C14"/>
+          </linearGradient>
+          <linearGradient id="${u}-cuff" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#6A46B8"/>
+            <stop offset="100%" stop-color="#38206E"/>
+          </linearGradient>
+        </defs>
+        <path d="M9 19l4.5 6.5M5 27l5 5.5" stroke="#FF5C78" stroke-width="3.2" stroke-linecap="round"/>
+        <rect x="44" y="13" width="12" height="24" rx="5" fill="url(#${u}-cuff)" stroke="#241338" stroke-width="2.8"/>
+        <path d="M44 15H24.5a5.5 5.5 0 0 0-5.4 4.5l-2.6 13.8a5.5 5.5 0 0 0 5.4 6.5h4.2l-1.8 9.2a4.8 4.8 0 0 0 4.7 5.8h1.1c2.5 0 4.6-1.8 5.1-4.3l2.6-11.5H44Z" fill="url(#${u}-hand)" stroke="#241338" stroke-width="3" stroke-linejoin="round"/>
+        <path d="M20.5 22.5h13.5M19 29h14M19.5 35h11.5" stroke="#B65B12" stroke-width="2.4" stroke-linecap="round"/>
+      </svg>`;
+    },
+  },
+];
+const EMOTE_MAP = Object.fromEntries(EMOTES.map((e) => [e.id, e]));
+const EMOTE_COOLDOWN_MS = 2500;
+const EMOTE_TTL_MS = 2400;
+
+let previewAudioCtx = null;
+function playPreviewEmoteSfx(emoteId) {
+  try {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return;
+    if (!previewAudioCtx) previewAudioCtx = new Ctor();
+    if (previewAudioCtx.state === "suspended") void previewAudioCtx.resume();
+    const ctx = previewAudioCtx;
+    const now = ctx.currentTime;
+    const tone = (type, f0, f1, t0, dur, vol) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0, now + t0);
+      if (f1 !== f0) osc.frequency.exponentialRampToValueAtTime(f1, now + t0 + dur);
+      gain.gain.setValueAtTime(0.0001, now + t0);
+      gain.gain.linearRampToValueAtTime(vol, now + t0 + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + t0 + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + t0);
+      osc.stop(now + t0 + dur + 0.02);
+    };
+    if (emoteId === "nice") {
+      tone("sine", 523.25, 523.25, 0, 0.12, 0.14);
+      tone("sine", 659.25, 659.25, 0.07, 0.13, 0.14);
+      tone("triangle", 783.99, 1046.5, 0.14, 0.2, 0.15);
+    } else if (emoteId === "smug") {
+      tone("triangle", 392, 466.16, 0, 0.12, 0.14);
+      tone("triangle", 493.88, 523.25, 0.13, 0.2, 0.16);
+    } else if (emoteId === "shock") {
+      tone("sine", 300, 920, 0, 0.16, 0.15);
+      tone("triangle", 980, 740, 0.16, 0.14, 0.12);
+    } else if (emoteId === "boo") {
+      tone("sawtooth", 311.13, 293.66, 0, 0.17, 0.08);
+      tone("sawtooth", 277.18, 220, 0.17, 0.28, 0.09);
+    }
+  } catch {
+    // ignore preview audio errors
+  }
+}
+
 function el(tag, cls, text) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
@@ -504,6 +659,10 @@ if (handArc && handViewport && handRail) {
       o.classList.toggle("is-acting", next === "wait" && o.dataset.seat === "west");
     });
 
+    const isSelfTurn = next === "turn" || next === "multi";
+    document.getElementById("self-skill-dock")?.classList.toggle("is-my-turn", isSelfTurn);
+    document.getElementById("draw-pile-btn")?.classList.toggle("is-drawable", next === "turn");
+
     const castBtn = document.getElementById("cast-skill-btn");
     if (castBtn) castBtn.disabled = selfSealed || next !== "turn";
 
@@ -630,6 +789,173 @@ if (handArc && handViewport && handRail) {
       document.querySelectorAll("[data-draft]").forEach((b) => b.classList.toggle("is-selected", b === btn));
       const sum = document.getElementById("draft-summary");
       if (sum && SKILLS[id]) sum.textContent = SKILLS[id].rule;
+    });
+  });
+
+  // ────────────────────────────────────── 快捷表情系统（4 预设 + 方向气泡 + 冷却 + 静音）
+  const dockEl = document.querySelector(".dock");
+  const emoteToggleBtn = document.getElementById("emote-toggle-btn");
+  const emoteTray = document.getElementById("emote-tray");
+  const emoteTrayGrid = document.getElementById("emote-tray-grid");
+  const emoteMuteBtn = document.getElementById("emote-mute-btn");
+  const emoteCdBadge = document.getElementById("emote-cd-badge");
+
+  let emotesMuted = false;
+  let emoteCooldownUntil = 0;
+  let emoteCdInterval = null;
+  const seatEmoteTimers = new Map();
+
+  function syncDockEmoteLayer() {
+    const trayOpen = emoteTray && !emoteTray.hidden;
+    const selfSlot = document.querySelector('[data-emote-slot="self"]');
+    const selfHasBubble = Boolean(selfSlot && selfSlot.childElementCount > 0);
+    dockEl?.classList.toggle("has-emote-ui", Boolean(trayOpen || selfHasBubble));
+  }
+
+  function setEmoteTrayOpen(open) {
+    if (!emoteTray || !emoteToggleBtn) return;
+    emoteTray.hidden = !open;
+    emoteToggleBtn.classList.toggle("is-open", open);
+    emoteToggleBtn.setAttribute("aria-expanded", String(open));
+    syncDockEmoteLayer();
+  }
+
+  function startEmoteCooldown() {
+    emoteCooldownUntil = Date.now() + EMOTE_COOLDOWN_MS;
+    if (emoteCdInterval) clearInterval(emoteCdInterval);
+    const tick = () => {
+      const rem = emoteCooldownUntil - Date.now();
+      if (rem <= 0) {
+        clearInterval(emoteCdInterval);
+        emoteCdInterval = null;
+        emoteToggleBtn?.classList.remove("is-cooling");
+        if (emoteCdBadge) {
+          emoteCdBadge.hidden = true;
+          emoteCdBadge.textContent = "";
+        }
+        return;
+      }
+      emoteToggleBtn?.classList.add("is-cooling");
+      if (emoteCdBadge) {
+        emoteCdBadge.hidden = false;
+        emoteCdBadge.textContent = `${Math.ceil(rem / 1000)}`;
+      }
+    };
+    tick();
+    emoteCdInterval = setInterval(tick, 120);
+  }
+
+  function showSeatEmote(seat, emoteId) {
+    if (emotesMuted && seat !== "self") return;
+    const def = EMOTE_MAP[emoteId];
+    const slot = document.querySelector(`[data-emote-slot="${seat}"]`);
+    if (!def || !slot) return;
+
+    const prev = seatEmoteTimers.get(seat);
+    if (prev) {
+      clearTimeout(prev.leaveTimer);
+      clearTimeout(prev.removeTimer);
+    }
+
+    const oppEl = slot.closest(".opp");
+    oppEl?.classList.add("has-emote");
+
+    slot.innerHTML = "";
+    const bubble = el("div", "emote-bubble");
+    bubble.innerHTML = `${def.renderSvg("emote-bubble-icon")}<span class="emote-bubble-text">${def.label}</span>`;
+    slot.append(bubble);
+    playPreviewEmoteSfx(emoteId);
+    if (seat === "self") syncDockEmoteLayer();
+
+    const leaveTimer = setTimeout(() => {
+      bubble.classList.add("is-leaving");
+    }, EMOTE_TTL_MS - 220);
+
+    const removeTimer = setTimeout(() => {
+      if (slot.contains(bubble)) slot.innerHTML = "";
+      oppEl?.classList.remove("has-emote");
+      seatEmoteTimers.delete(seat);
+      if (seat === "self") syncDockEmoteLayer();
+    }, EMOTE_TTL_MS);
+
+    seatEmoteTimers.set(seat, { leaveTimer, removeTimer });
+  }
+
+  if (emoteTrayGrid) {
+    EMOTES.forEach((em) => {
+      const btn = el("button", "emote-slot-btn");
+      btn.type = "button";
+      btn.setAttribute("role", "menuitem");
+      btn.dataset.sendEmote = em.id;
+      btn.innerHTML = `${em.renderSvg("emote-slot-icon")}<span class="emote-slot-label">${em.label}</span>`;
+      btn.addEventListener("click", () => {
+        if (Date.now() < emoteCooldownUntil) return;
+        setEmoteTrayOpen(false);
+        showSeatEmote("self", em.id);
+        startEmoteCooldown();
+      });
+      emoteTrayGrid.append(btn);
+    });
+  }
+
+  emoteToggleBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (Date.now() < emoteCooldownUntil) return;
+    setEmoteTrayOpen(Boolean(emoteTray?.hidden));
+  });
+
+  emoteMuteBtn?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    emotesMuted = !emotesMuted;
+    emoteMuteBtn.classList.toggle("is-muted", emotesMuted);
+    emoteMuteBtn.setAttribute("aria-pressed", String(emotesMuted));
+    emoteMuteBtn.setAttribute("aria-label", emotesMuted ? "已屏蔽对手表情，点击开启" : "屏蔽对手表情");
+    emoteMuteBtn.title = emotesMuted ? "已屏蔽对手表情，点击开启" : "屏蔽对手表情";
+    emoteToggleBtn?.classList.toggle("is-muted", emotesMuted);
+    if (emotesMuted) {
+      ["north", "west", "east"].forEach((s) => {
+        const slot = document.querySelector(`[data-emote-slot="${s}"]`);
+        if (slot) slot.innerHTML = "";
+        slot?.closest(".opp")?.classList.remove("has-emote");
+      });
+    }
+    flashToast(emotesMuted ? "已屏蔽对手表情" : "已开启对手表情");
+  });
+
+  document.addEventListener("click", (e) => {
+    if (emoteTray && !emoteTray.hidden && !e.target.closest("#emote-trigger-wrap")) {
+      setEmoteTrayOpen(false);
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && emoteTray && !emoteTray.hidden) {
+      setEmoteTrayOpen(false);
+    }
+  });
+
+  document.getElementById("demo-opp-emote-btn")?.addEventListener("click", () => {
+    closeModals();
+    if (emotesMuted) {
+      flashToast("当前已屏蔽对手表情");
+      return;
+    }
+    const seats = ["north", "west", "east"];
+    const seat = seats[Math.floor(Math.random() * seats.length)];
+    const em = EMOTES[Math.floor(Math.random() * EMOTES.length)];
+    showSeatEmote(seat, em.id);
+  });
+
+  document.getElementById("demo-all-emote-btn")?.addEventListener("click", () => {
+    closeModals();
+    const pairs = [
+      ["north", "shock"],
+      ["west", "boo"],
+      ["east", "smug"],
+      ["self", "nice"],
+    ];
+    pairs.forEach(([seat, id], idx) => {
+      setTimeout(() => showSeatEmote(seat, id), idx * 140);
     });
   });
 

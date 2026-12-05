@@ -582,6 +582,13 @@ export class GameGateway {
         return;
       }
 
+      case "room.emote": {
+        if (!session.roomId) return;
+        const actor = this.actors.get(session.roomId);
+        actor?.sendEmote(session.user.id, msg.emoteId);
+        return;
+      }
+
       case "room.action": {
         if (!session.roomId) {
           sendMsg(session.ws, {

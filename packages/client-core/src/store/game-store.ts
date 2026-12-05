@@ -1,5 +1,5 @@
 import type { Action, Card, Color, Face, ShuffleChoice, SkillBehavior } from "@roft/engine";
-import type { ClientEvent, RoomMetaOp, ServerMessage } from "@roft/protocol";
+import type { ClientEvent, EmoteId, RoomMetaOp, ServerMessage } from "@roft/protocol";
 import { planEventCues } from "../motion/event-cues.ts";
 import { GameTransport, type ActionSendResult, type EventsPageResult, type MetaSendResult } from "../transport/ws-client.ts";
 import { diffHand, sortHand } from "../view-model/cards.ts";
@@ -54,6 +54,7 @@ export class GameStore {
       pending: null,
       inFlightAction: null,
       pendingMetaOp: null,
+      lastEmote: null,
       error: null,
       roomClosedReason: null,
       submitting: false,
@@ -120,6 +121,7 @@ export class GameStore {
         pending: null,
         inFlightAction: null,
         pendingMetaOp: null,
+        lastEmote: null,
         handDelta: { addedIds: [], removedIds: [] },
       });
     } else {
@@ -151,6 +153,12 @@ export class GameStore {
   restartGame(): Promise<MetaSendResult> {
     const version = Math.max(this.state.snapshot?.version ?? 0, this.state.room?.version ?? 0);
     return this.runMeta({ op: "restartGame", expectedVersion: version });
+  }
+
+  /** 对局内随时发送快捷表情（仅 `status === "playing"` 放行，旁路直发）。 */
+  sendEmote(emoteId: EmoteId): boolean {
+    if (this.state.room?.status !== "playing") return false;
+    return this.transport.sendEmote(emoteId);
   }
 
   // ────────────────────────────────────── 牌桌交互与动作提交
@@ -380,6 +388,7 @@ export class GameStore {
           handDelta,
           pending: null,
           inFlightAction: null,
+          ...(!sameRoom ? { lastEmote: null } : {}),
           roomClosedReason: null,
         });
         return;
@@ -421,6 +430,19 @@ export class GameStore {
           online: m.isBot || online.has(m.userId),
         }));
         this.patch({ members });
+        return;
+      }
+
+      case "room.emote": {
+        if (this.state.room && this.state.room.id !== msg.roomId) return;
+        this.patch({
+          lastEmote: {
+            seat: msg.seat,
+            emoteId: msg.emoteId,
+            seq: msg.seq,
+            sentAt: msg.sentAt,
+          },
+        });
         return;
       }
 

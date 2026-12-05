@@ -90,11 +90,15 @@ export default function GamePage({ params }: { params: Promise<{ code: string }>
       inFlightAction={state.inFlightAction}
       cues={state.cues}
       handDelta={state.handDelta}
+      lastEmote={state.lastEmote}
       error={state.error}
       connectionText={connectionText}
       onExit={() => {
         void store.leaveRoom();
         router.push("/");
+      }}
+      onSendEmote={(emoteId) => {
+        store.sendEmote(emoteId);
       }}
       onDispatch={(action) => void store.triggerAction(action)}
       onPlayCards={(cards, opts) => void store.playCards(cards, opts)}

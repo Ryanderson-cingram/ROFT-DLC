@@ -62,7 +62,12 @@ export type SfxId =
   | "marks_gain"
   | "marks_spend"
   | "ui_click"
-  | "ui_modal";
+  | "ui_modal"
+  // 对局快捷表情（4 预设）
+  | "emote_nice"
+  | "emote_smug"
+  | "emote_shock"
+  | "emote_boo";
 
 export type BgmTrackId = "lobby" | "huopoban" | "zhanzhengxu" | "yingshiyu" | "xingjinqu";
 
